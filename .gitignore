@@ -21,6 +21,8 @@ tls/
 
 # Données locales
 data/
+bench/ocr/data/
+bench/ocr/results/
 backups/
 offline-bundle/
 

@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 _MIME = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 _SUPPORTED = frozenset(_MIME)
 
@@ -142,7 +143,7 @@ async def receive_document(
         raise Unsupported(f"format non pris en charge : {exc}") from exc
     if fmt not in _SUPPORTED:
         await _delete_if_orphan(session, storage, stored.sha256)
-        raise Unsupported("XLSX : pris en charge au lot 4")
+        raise Unsupported(f"format non pris en charge : {fmt}")
 
     name = safe_filename(filename)
     doc = Document(

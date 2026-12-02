@@ -11,6 +11,7 @@ from contract_rag.ai.base import (
     ChatMessage,
     ChatResult,
     EmbeddingResult,
+    OCRPageResult,
     RerankItem,
 )
 from contract_rag.search.text import fold
@@ -75,3 +76,17 @@ class ScriptedLLM:
     ) -> ChatResult:
         self.calls.append(messages)
         return ChatResult(self.reply, "scripted-llm")
+
+
+class FakeOCR:
+    """OCR simulé : renvoie un texte fixé (ou fourni par page) et une confiance."""
+
+    def __init__(self, text: str, confidence: float | None = 0.95, model: str = "fake-ocr") -> None:
+        self.text = text
+        self.confidence = confidence
+        self.model = model
+        self.images: list[bytes] = []
+
+    async def ocr_page(self, image_png: bytes, *, prompt: str | None = None) -> OCRPageResult:
+        self.images.append(image_png)
+        return OCRPageResult(self.text, self.model, self.confidence)

@@ -4,7 +4,13 @@ from contract_rag.audit.models import AuditLog
 from contract_rag.auth.models import AclEntry, Group, User, UserGroup
 from contract_rag.core.db import Base
 from contract_rag.documents.models import Company, Contract, Document, Project
-from contract_rag.ingestion.models import ChunkRow, DocumentPage, DocumentParse, IngestionEvent
+from contract_rag.ingestion.models import (
+    ChunkRow,
+    DocumentPage,
+    DocumentParse,
+    IngestionEvent,
+    PriceItemRow,
+)
 
 __all__ = [
     "AclEntry",
@@ -13,6 +19,7 @@ __all__ = [
     "ChunkRow",
     "DocumentPage",
     "DocumentParse",
+    "PriceItemRow",
     "IngestionEvent",
     "Company",
     "Contract",

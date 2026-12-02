@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contract_rag.parsing.cleaning import normalize_text, remove_repeated_lines
+from contract_rag.parsing.cleaning import TABLE_MARKER_PREFIX, normalize_text, remove_repeated_lines
 
 
 def test_ligatures_et_nfc() -> None:
@@ -61,9 +61,45 @@ def test_pas_de_detection_sous_trois_pages() -> None:
     assert "3" not in result[0].split("\n")
 
 
-def test_numeros_de_page_seuls() -> None:
-    page = "\n".join(["texte", "3", "- 3 -", "Page 3", "Page 3/12", "3/12", "fin"])
-    assert remove_repeated_lines([page]) == ["texte\nfin"]
+def test_numeros_de_page_decores_en_bordure() -> None:
+    page = "\n".join(["- 3 -", "Page 3", "texte", "3/12", "Page 3 sur 12"])
+    assert remove_repeated_lines([page]) == ["texte"]
+
+
+def test_nombre_seul_au_milieu_de_page_conserve() -> None:
+    page = "\n".join(["Bordereau", "Désignation", "12", "Béton", "45", "Acier", "3", "fin", "bas"])
+    assert remove_repeated_lines([page]) == [page]
+
+
+_WORDS = ["un", "deux", "trois", "quatre"]
+
+
+def _body(word: str) -> str:
+    return "\n".join(f"ligne {k} {word * (k + 1)} distincte" for k in range(8))
+
+
+def test_nombre_seul_au_milieu_conserve_meme_avec_pagination() -> None:
+    pages = [f"{_body(w)}\n12\n{_body(w[::-1])}\n{i}" for i, w in enumerate(_WORDS, start=1)]
+    result = remove_repeated_lines(pages)
+    for i, page in enumerate(result, start=1):
+        assert "\n12\n" in page
+        assert not page.rstrip().endswith(f"\n{i}")
+
+
+def test_numero_nu_en_sequence_supprime() -> None:
+    pages = [f"{_body(w)}\n{i}" for i, w in enumerate(_WORDS, start=1)]
+    assert remove_repeated_lines(pages) == [_body(w) for w in _WORDS]
+
+
+def test_numero_nu_hors_sequence_conserve() -> None:
+    pages = [f"{_body(w)}\n{n}" for w, n in zip(_WORDS, (40, 7, 123, 8), strict=True)]
+    assert remove_repeated_lines(pages) == pages
+
+
+def test_repere_de_tableau_intact() -> None:
+    marker = TABLE_MARKER_PREFIX + "0"
+    pages = [f"{marker}\n{_body(w)}\n{marker}" for w in _WORDS]
+    assert remove_repeated_lines(pages) == pages
 
 
 def test_ligne_non_repetee_conservee() -> None:

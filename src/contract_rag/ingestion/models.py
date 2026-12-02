@@ -5,6 +5,7 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
@@ -18,6 +19,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -35,6 +37,7 @@ from contract_rag.core.db import Base, str_enum
 
 class Stage(enum.StrEnum):
     PARSING = "parsing"
+    OCR = "ocr"
     CHUNKING = "chunking"
     EMBEDDING = "embedding"
 
@@ -57,6 +60,8 @@ class DocumentPage(Base):
     char_count: Mapped[int] = mapped_column(Integer)
     image_coverage: Mapped[float] = mapped_column(Float)
     needs_ocr: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
+    ocr_engine: Mapped[str | None] = mapped_column(String(128))
+    ocr_confidence: Mapped[float | None] = mapped_column(Float)
     # "native" (texte du PDF) ou "ocr" (lot 4).
     extraction: Mapped[str] = mapped_column(String(16), server_default="native")
 
@@ -127,3 +132,32 @@ class IngestionEvent(Base):
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (Index("ix_ingestion_events_document_ts", "document_id", "ts"),)
+
+
+class PriceItemRow(Base):
+    """Poste d'un bordereau de prix extrait d'un tableau (montants en Decimal)."""
+
+    __tablename__ = "price_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, primary_key=True, default=uuid.uuid4, server_default=sql_text("gen_random_uuid()")
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
+    ordinal: Mapped[int] = mapped_column(Integer)
+    table_index: Mapped[int] = mapped_column(Integer)
+    page_no: Mapped[int | None] = mapped_column(Integer)
+    item_code: Mapped[str | None] = mapped_column(String(64))
+    designation: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    unit_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    amount_check: Mapped[str] = mapped_column(String(16))
+    raw: Mapped[list[str]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("document_id", "ordinal", name="uq_price_items_document_ordinal"),
+        Index("ix_price_items_document_id", "document_id"),
+    )

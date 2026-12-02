@@ -20,6 +20,7 @@ EXPECTED = {
     "document_parses",
     "chunks",
     "ingestion_events",
+    "price_items",
 }
 
 

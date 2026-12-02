@@ -7,7 +7,10 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 > **État : lot 3 (MVP).** Lots 1-2 (socle, ingestion PDF numériques/DOCX) + recherche
 > hybride (plein texte français pondéré + vecteurs pgvector, fusion RRF, reranking
 > optionnel), questions-réponses citées avec refus, Pipe/Tool Open WebUI (`openwebui/`),
-> jeu d'évaluation. OCR des pages scannées et XLSX : lot 4.
+> jeu d'évaluation. Lot 4 : OCR conditionnel des pages scannées (service Tesseract
+> `services/ocr_tesseract`, profil Compose `ocr`, ou VLM via API compatible OpenAI),
+> tableaux des PDF numériques, XLSX, bordereaux de prix (Qté × PU contrôlé en Decimal),
+> banc d'essai OCR (`bench/ocr/protocol.md`).
 
 ## Arborescence
 

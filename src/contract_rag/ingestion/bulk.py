@@ -21,7 +21,7 @@ from contract_rag.storage.factory import get_storage
 
 logger = logging.getLogger(__name__)
 
-EXTENSIONS = frozenset({".pdf", ".docx"})
+EXTENSIONS = frozenset({".pdf", ".docx", ".xlsx"})
 _READ_SIZE = 1024 * 1024
 
 

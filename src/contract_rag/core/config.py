@@ -118,6 +118,8 @@ class Settings(BaseSettings):
     # Score minimal du reranker en dessous duquel on répond « information absente » (à calibrer).
     rerank_min_score: float | None = None
     qa_context_chunks: int = 8
+    # Confiance OCR (0..1) en dessous de laquelle une page est signalée pour vérification.
+    ocr_min_confidence: float = 0.6
     llm_max_tokens: int = 900
 
     # ----------------------------------------------------------------------

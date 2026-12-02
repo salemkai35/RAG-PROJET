@@ -13,11 +13,10 @@ from docx.text.paragraph import Paragraph
 from lxml.etree import _Element as XmlElement
 
 from contract_rag.parsing.cleaning import normalize_text
+from contract_rag.parsing.tables import rows_to_markdown
 from contract_rag.parsing.types import Block, ParsedDocument, ParsingError
 
 _HEADING_STYLE_RE = re.compile(r"(?:heading|titre)\D*?(\d+)\s*$", re.IGNORECASE)
-_PIPE = "|"
-_ESCAPED_PIPE = "\\|"
 
 
 def _iter_body_elements(parent: XmlElement) -> Iterator[XmlElement]:
@@ -41,10 +40,6 @@ def _heading_level(paragraph: Paragraph) -> int | None:
     return None
 
 
-def _escape_cell(text: str) -> str:
-    return normalize_text(text).replace(_PIPE, _ESCAPED_PIPE).replace("\n", " ")
-
-
 def _table_to_markdown(table: Table) -> str:
     """Convertit un tableau en Markdown (cellules fusionnées dédupliquées, `|` échappé)."""
     rows: list[list[str]] = []
@@ -57,21 +52,11 @@ def _table_to_markdown(table: Table) -> str:
             if tc is previous_tc or seen_above.get(col) is tc:
                 cells.append("")
             else:
-                cells.append(_escape_cell(cell.text))
+                cells.append(cell.text)
             seen_above[col] = tc
             previous_tc = tc
         rows.append(cells)
-    if not any(cell for row in rows for cell in row):
-        return ""
-    width = max(len(r) for r in rows)
-    padded = [r + [""] * (width - len(r)) for r in rows]
-
-    def render(cells: list[str]) -> str:
-        return "| " + " | ".join(cells) + " |"
-
-    lines = [render(padded[0]), render(["---"] * width)]
-    lines.extend(render(r) for r in padded[1:])
-    return "\n".join(lines)
+    return rows_to_markdown(rows)
 
 
 def parse_docx(data: bytes) -> ParsedDocument:

@@ -150,6 +150,18 @@ services:
       - ai_egress # en prod, filtré par le pare-feu hôte vers le seul serveur IA
     logging: *default-logging
 
+  # OCR Tesseract (CPU), hors des conteneurs applicatifs. Activé seulement avec : --profile ocr
+  ocr:
+    profiles: ["ocr"]
+    build:
+      context: ./services/ocr_tesseract
+    image: ${OCR_IMAGE:-contract-rag-ocr:dev}
+    restart: unless-stopped
+    <<: *app-hardening
+    networks:
+      - ai_egress
+    logging: *default-logging
+
   openwebui:
     image: ghcr.io/open-webui/open-webui:v0.13.4 # release vérifiée sur GitHub ; tag ghcr à vérifier ; figer par digest en prod
     restart: unless-stopped
