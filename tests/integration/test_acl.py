@@ -184,3 +184,21 @@ async def test_group_removal_revokes_access(world: World) -> None:
         await session.commit()
         user = await world.principal(session, "lecteur_grp")
         assert await _visible_titles(session, user) == set()
+
+
+@pytest.mark.parametrize(
+    ("key", "write", "expected"),
+    [
+        ("lecteur_write", True, False),  # clause réduite à FALSE : ne doit pas lever d'erreur SQL
+        ("admin", True, True),  # clause réduite à TRUE
+        ("gest_write", True, True),
+        ("lecteur_none", False, False),
+    ],
+)
+async def test_access_checks_with_constant_clauses(
+    world: World, key: str, write: bool, expected: bool
+) -> None:
+    async with get_sessionmaker()() as session:
+        user = await world.principal(session, key)
+        assert await can_access_project(session, user, world.p1.id, write=write) is expected
+        assert await can_access_document(session, user, world.d1a.id, write=write) is expected

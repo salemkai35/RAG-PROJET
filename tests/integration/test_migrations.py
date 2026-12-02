@@ -16,6 +16,10 @@ EXPECTED = {
     "documents",
     "acl_entries",
     "audit_log",
+    "document_pages",
+    "document_parses",
+    "chunks",
+    "ingestion_events",
 }
 
 

@@ -4,6 +4,8 @@
     migrations Alembic + schéma Procrastinate (rôle propriétaire)
 ``python -m contract_rag.cli mint-token`` :
     jeton d'identité de test/administration (affiché sur stdout)
+``python -m contract_rag.cli import-dir --project CODE --dir DOSSIER --as EMAIL`` :
+    import en masse (mêmes contrôles que l'API), puis mise en file de l'ingestion
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ import argparse
 import asyncio
 import sys
 from pathlib import Path
+from typing import Any
 
 import psycopg
 from alembic import command
@@ -75,6 +78,39 @@ def mint_token(email: str, subject: str, name: str, ttl: int) -> int:
     return 0
 
 
+def _run_async(coro: Any) -> Any:
+    # psycopg asynchrone exige une boucle « selector » sous Windows (poste de dev).
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    return asyncio.run(coro, loop_factory=loop_factory)
+
+
+def import_dir(directory: Path, project: str, actor: str, kind: str) -> int:
+    from contract_rag.documents.models import DocumentKind
+    from contract_rag.ingestion.bulk import import_directory
+    from contract_rag.worker import app
+
+    async def _go() -> int:
+        async with app.open_async():
+            report = await import_directory(
+                directory,
+                project_code=project,
+                actor_email=actor,
+                settings=get_settings(),
+                kind=DocumentKind(kind),
+            )
+        print(
+            f"créés : {len(report.created)}  doublons : {len(report.duplicates)}  "
+            f"rejetés : {len(report.rejected)}  ignorés : {len(report.skipped)}  "
+            f"non mis en file : {len(report.not_enqueued)}"
+        )
+        for name, reason in report.rejected:
+            print(f"  rejeté  {name} : {reason}")
+        return 1 if report.rejected else 0
+
+    result: int = _run_async(_go())
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="contract_rag.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -84,9 +120,16 @@ def main(argv: list[str] | None = None) -> int:
     mt.add_argument("--subject", required=True, help="identifiant Open WebUI de l'utilisateur")
     mt.add_argument("--name", default="")
     mt.add_argument("--ttl", type=int, default=60)
+    imp = sub.add_parser("import-dir", help="importer les PDF/DOCX d'un dossier")
+    imp.add_argument("--project", required=True, help="code du projet")
+    imp.add_argument("--dir", required=True, type=Path)
+    imp.add_argument("--as", dest="actor", required=True, help="e-mail d'un admin/gestionnaire")
+    imp.add_argument("--kind", default="autre")
     args = parser.parse_args(argv)
     if args.cmd == "migrate":
         return migrate()
+    if args.cmd == "import-dir":
+        return import_dir(args.dir, args.project, args.actor, args.kind)
     return mint_token(args.email, args.subject, args.name, args.ttl)
 
 

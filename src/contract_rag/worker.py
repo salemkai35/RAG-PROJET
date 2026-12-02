@@ -26,7 +26,10 @@ def _pool_factory(**kwargs: Any) -> AsyncConnectionPool:
     return AsyncConnectionPool(conninfo=get_settings().psycopg_conninfo(), **kwargs)
 
 
-app = App(connector=PsycopgConnector(pool_factory=_pool_factory), import_paths=[])
+app = App(
+    connector=PsycopgConnector(pool_factory=_pool_factory),
+    import_paths=["contract_rag.ingestion.tasks"],
+)
 
 
 @app.task(queue="maintenance", name="maintenance.ping")

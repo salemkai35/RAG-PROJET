@@ -17,6 +17,8 @@ dependencies = [
     "pyjwt>=2.9",
     "httpx>=0.27",
     "python-multipart>=0.0.9",
+    "pypdfium2>=4.30",
+    "python-docx>=1.1",
 ]
 
 [dependency-groups]
@@ -25,6 +27,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.6",
     "mypy>=1.11",
+    "reportlab>=4.2",
 ]
 
 [build-system]
@@ -52,7 +55,7 @@ select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "SIM"]
 ignore = ["B008"]  # Depends() dans les signatures FastAPI
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "ASYNC240"]
 "migrations/**" = ["E501"]
 
 [tool.mypy]

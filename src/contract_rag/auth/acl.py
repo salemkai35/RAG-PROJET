@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import ColumnElement, Select, and_, exists, false, or_, select, true
+from sqlalchemy import ColumnElement, Select, exists, false, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from contract_rag.auth.models import AclEntry, Permission
@@ -78,18 +78,21 @@ def readable_documents(user: CurrentUser) -> Select[Document]:
 async def can_access_document(
     session: AsyncSession, user: CurrentUser, document_id: uuid.UUID, *, write: bool = False
 ) -> bool:
-    stmt = select(
-        exists().where(
-            and_(Document.id == document_id, document_visibility_clause(user, write=write))
-        )
+    # FROM explicite : la clause peut se réduire à TRUE/FALSE (admin, lecteur en écriture).
+    stmt = (
+        select(Document.id)
+        .where(Document.id == document_id, document_visibility_clause(user, write=write))
+        .limit(1)
     )
-    return bool(await session.scalar(stmt))
+    return (await session.scalar(stmt)) is not None
 
 
 async def can_access_project(
     session: AsyncSession, user: CurrentUser, project_id: uuid.UUID, *, write: bool = False
 ) -> bool:
-    stmt = select(
-        exists().where(and_(Project.id == project_id, project_visibility_clause(user, write=write)))
+    stmt = (
+        select(Project.id)
+        .where(Project.id == project_id, project_visibility_clause(user, write=write))
+        .limit(1)
     )
-    return bool(await session.scalar(stmt))
+    return (await session.scalar(stmt)) is not None

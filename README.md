@@ -4,8 +4,10 @@ Plateforme RAG pour les contrats de construction (IAP — Département Études &
 Monolithe modulaire : FastAPI + worker Procrastinate + PostgreSQL 18/pgvector, derrière
 Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 
-> **État : lot 1 (socle).** Authentification, contrôle d'accès, audit, migrations,
-> stockage, AI Provider Layer, Docker. L'ingestion arrive au lot 2.
+> **État : lot 2 (ingestion).** Lot 1 (authentification, contrôle d'accès, audit,
+> migrations, stockage, AI Provider Layer, Docker) + import PDF numériques/DOCX,
+> doublons, découpage par article, worker, reprise sur erreur. Recherche : lot 3 ;
+> OCR des pages scannées et XLSX : lot 4.
 
 ## Arborescence
 
@@ -17,7 +19,9 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 | `src/contract_rag/documents` | projets, contrats, documents (modèles) |
 | `src/contract_rag/storage` | stockage adressé par SHA-256 (volume disque) |
 | `src/contract_rag/ai` | fournisseurs IA interchangeables (OpenAI-compatible, TEI, OCR) |
-| `src/contract_rag/api` | routes `/health`, `/ready`, `/v1/...` |
+| `src/contract_rag/parsing` | détection du format, PDF (pypdfium2), DOCX, nettoyage, titres, découpage |
+| `src/contract_rag/ingestion` | import, pipeline reprenable, tâches Procrastinate, import en masse |
+| `src/contract_rag/api` | routes `/health`, `/ready`, `/v1/...` (dont `/v1/documents`) |
 | `migrations/` | Alembic |
 | `docker/`, `compose*.yaml` | images, Nginx, init PostgreSQL |
 | `scripts/` | génération des secrets et du certificat de dev |
@@ -44,7 +48,13 @@ copy .env.example .env                   # puis renseigner PUBLIC_URL, CRAG_BOOT
 docker compose -f compose.yaml -f compose.dev.yaml up --build
 ```
 
-Interface : `https://localhost:8443`. Un jeton d'identité de test s'obtient par
+Interface : `https://localhost:8443`.
+
+Import en masse (dans le conteneur `api`, le projet et l'utilisateur doivent exister) :
+`python -m contract_rag.cli import-dir --project P1 --dir /chemin --as gestionnaire@iap.dz`.
+Corpus fictif de test : `uv run python scripts/gen_fake_contracts.py --out data/fake`.
+
+Un jeton d'identité de test s'obtient par
 `python -m contract_rag.cli mint-token --email <e-mail> --subject <id>`.
 
 ## Modèle de sécurité (résumé)
