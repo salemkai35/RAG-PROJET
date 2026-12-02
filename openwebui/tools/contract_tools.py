@@ -390,6 +390,62 @@ class Tools:
         notes = "\n".join(f"- {w}" for w in cmp.get("warnings") or [])
         return "\n".join(summary) + (f"\n\n{notes}" if notes else "") + self._download_line(payload)
 
+    async def consolidated_contract(
+        self, document: str, at_date: str = "", __user__: dict | None = None
+    ) -> str:
+        """
+        État consolidé d'un marché à une date : montant et délai après avenants validés,
+        avec la chronologie des modifications et leurs sources.
+        :param document: Nom de fichier ou numéro du marché de base.
+        :param at_date: Date au format AAAA-MM-JJ (aujourd'hui si vide).
+        :return: Synthèse Markdown de l'état consolidé.
+        """
+        try:
+            found = await self._call(
+                __user__, "POST", "/v1/contracts/search", {"facts": {}, "text": None, "limit": 500}
+            )
+        except ServiceError as exc:
+            return str(exc)
+        ref = document.strip().lower()
+        matches = [
+            r
+            for r in found or []
+            if ref in str(r.get("original_filename", "")).lower()
+            or ref in str(r.get("title", "")).lower()
+        ]
+        bases = [r for r in matches if r.get("kind") != "avenant"] or matches
+        if len(bases) != 1:
+            names = ", ".join(str(r.get("original_filename")) for r in bases[:5]) or "aucun"
+            return f"Précisez le marché : {len(bases)} document(s) correspondent ({names})."
+        query = f"?at={at_date.strip()}" if at_date.strip() else ""
+        try:
+            payload = await self._call(
+                __user__, "GET", f"/v1/contracts/{bases[0]['document_id']}/consolidated{query}"
+            )
+        except ServiceError as exc:
+            return str(exc)
+        state = payload.get("state") or {}
+        lines = [
+            f"**{bases[0].get('title')}** — état au {state.get('as_of')}",
+            f"- Montant HT : {state.get('amount_ht') or '—'} {state.get('currency') or ''}",
+            f"- Délai : {state.get('duration_days') or '—'} jours"
+            + (" (approximation)" if state.get("duration_approx") else ""),
+        ]
+        for entry in state.get("timeline") or []:
+            lines.append(
+                f"- {entry.get('effective_date')} — avenant n° {entry.get('amendment_number')} : "
+                f"{entry.get('field')} {entry.get('before')} → {entry.get('after')}"
+                f" (p. {entry.get('page_no') or '?'})"
+            )
+        if payload.get("pending_reviews"):
+            lines.append(
+                f"\n⚠ {payload['pending_reviews']} élément(s) d'avenant en attente de validation "
+                "ne sont pas pris en compte."
+            )
+        for warning in state.get("warnings") or []:
+            lines.append(f"- {warning}")
+        return "\n".join(lines)
+
     async def list_projects(self, __user__: dict | None = None) -> str:
         """
         Liste les projets accessibles (code et nom), utile avant d'importer un document.

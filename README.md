@@ -19,7 +19,11 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 > devises avec taux saisi, HT/TTC, unités, appariement des désignations), exports Excel
 > sans formules (`POST /v1/compare/fields|bordereaux` avec `export`), liens de
 > téléchargement signés HMAC de 10 min (`/dl/...`), outils Open WebUI `compare_contracts`
-> et `compare_bordereaux`.
+> et `compare_bordereaux`. Lot 7 : classement automatique des documents (contrat,
+> avenant, bordereau, CPS, PV, annexe), avenants rattachés à leur marché et modifications
+> détectées (montants, délais, clauses) **soumis à validation humaine**, état consolidé à une
+> date (`GET /v1/contracts/{id}/consolidated?at=`), nouvelles versions de documents
+> (`replaces_document_id` à l'import), outil Open WebUI `consolidated_contract`.
 
 ## Arborescence
 

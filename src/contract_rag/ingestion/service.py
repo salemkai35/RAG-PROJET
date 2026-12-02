@@ -103,15 +103,31 @@ async def receive_document(
     kind: DocumentKind = DocumentKind.AUTRE,
     title: str | None = None,
     contract_id: uuid.UUID | None = None,
+    replaces_document_id: uuid.UUID | None = None,
     max_bytes: int,
 ) -> UploadResult:
-    """Enregistre le document (statut ``received``). La transaction est validée ici."""
+    """Enregistre le document (statut ``received``). La transaction est validée ici.
+
+    ``replaces_document_id`` : nouvelle version d'un document existant (même projet) ;
+    l'ancienne version reste consultable mais sort de la recherche par défaut.
+    """
     if not await can_access_project(session, user, project_id, write=True):
         raise Forbidden("droit d'écriture requis sur le projet")
     if contract_id is not None:
         contract = await session.get(Contract, contract_id)
         if contract is None or contract.project_id != project_id:
             raise Invalid("contrat inconnu ou rattaché à un autre projet")
+    previous: Document | None = None
+    if replaces_document_id is not None:
+        previous = await session.get(Document, replaces_document_id)
+        if previous is None or not await can_access_document(
+            session, user, replaces_document_id, write=True
+        ):
+            raise Forbidden("document à remplacer introuvable ou non modifiable")
+        if previous.project_id != project_id:
+            raise Invalid("la nouvelle version doit appartenir au même projet")
+        if not previous.is_current:
+            raise Invalid("ce document a déjà été remplacé par une version plus récente")
 
     try:
         stored = await storage.put_stream(content, max_bytes=max_bytes)
@@ -159,6 +175,13 @@ async def receive_document(
         status=DocumentStatus.RECEIVED,
         created_by=user.id,
     )
+    if previous is not None:
+        doc.version_no = previous.version_no + 1
+        doc.previous_version_id = previous.id
+        doc.contract_id = doc.contract_id or previous.contract_id
+        if kind is DocumentKind.AUTRE and previous.kind is not DocumentKind.AUTRE:
+            doc.kind, doc.kind_source = previous.kind, previous.kind_source
+        previous.is_current = False
     session.add(doc)
     try:
         await session.flush()
@@ -175,7 +198,14 @@ async def receive_document(
         action="document.upload",
         resource_type="document",
         resource_id=doc.id,
-        details={"filename": name, "format": fmt, "size": stored.size, "sha256": stored.sha256},
+        details={
+            "filename": name,
+            "format": fmt,
+            "size": stored.size,
+            "sha256": stored.sha256,
+            "replaces": str(previous.id) if previous else None,
+            "version_no": doc.version_no,
+        },
     )
     await session.commit()
     return UploadResult(doc, duplicate=False)

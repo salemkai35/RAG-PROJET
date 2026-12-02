@@ -56,6 +56,9 @@ class DocumentOut(_Out):
     size_bytes: int
     sha256: str
     version_no: int
+    previous_version_id: uuid.UUID | None
+    is_current: bool
+    kind_source: str
     status: DocumentStatus
     failed_stage: str | None
     status_detail: str | None
@@ -121,6 +124,7 @@ async def upload_document(
     kind: DocumentKind = Form(DocumentKind.AUTRE),
     title: str | None = Form(None, max_length=512),
     contract_id: uuid.UUID | None = Form(None),
+    replaces_document_id: uuid.UUID | None = Form(None),
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     storage: StorageBackend = Depends(storage_dep),
@@ -141,6 +145,7 @@ async def upload_document(
             kind=kind,
             title=title,
             contract_id=contract_id,
+            replaces_document_id=replaces_document_id,
             max_bytes=settings.max_upload_mb * 1024 * 1024,
         )
     except IngestError as exc:

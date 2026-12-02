@@ -130,13 +130,13 @@ def optional_llm(settings: Settings) -> LLMProvider | None:
     retry=RetryStrategy(max_attempts=3, exponential_wait=10),
 )
 async def extract_fields(document_id: str) -> int:
-    """Extraction structurée (règles + LLM si configuré) après l'indexation."""
-    from contract_rag.extraction.service import extract_document_fields
+    """Analyse après indexation : classement, extraction des champs, avenant (lot 7)."""
+    from contract_rag.amendments.service import run_analysis
 
-    report = await extract_document_fields(
+    report = await run_analysis(
         get_sessionmaker(), uuid.UUID(document_id), llm=optional_llm(get_settings())
     )
-    return len(report.selected)
+    return report.fields
 
 
 async def enqueue_extraction(document_id: uuid.UUID, *, priority: int = PRIORITY_BULK) -> bool:

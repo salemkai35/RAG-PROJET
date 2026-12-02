@@ -12,6 +12,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -125,6 +126,9 @@ class Document(Base):
         default=DocumentStatus.RECEIVED,
         server_default="received",
     )
+    # Type saisi par l'utilisateur (« user ») ou déterminé par le classement automatique.
+    kind_source: Mapped[str] = mapped_column(String(8), server_default="user")
+    kind_confidence: Mapped[float | None] = mapped_column(Float)
     failed_stage: Mapped[str | None] = mapped_column(String(32))
     status_detail: Mapped[str | None] = mapped_column(Text)
     page_count: Mapped[int | None] = mapped_column(Integer)

@@ -23,6 +23,8 @@ EXPECTED = {
     "price_items",
     "extracted_fields",
     "reports",
+    "amendments",
+    "amendment_changes",
 }
 
 
