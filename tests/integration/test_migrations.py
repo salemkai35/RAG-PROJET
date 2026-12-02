@@ -21,6 +21,7 @@ EXPECTED = {
     "chunks",
     "ingestion_events",
     "price_items",
+    "extracted_fields",
 }
 
 

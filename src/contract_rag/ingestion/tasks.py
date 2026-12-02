@@ -10,8 +10,13 @@ from procrastinate import JobContext, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy import select
 
-from contract_rag.ai.base import EmbeddingProvider, OCRProvider, ProviderNotConfigured
-from contract_rag.ai.registry import build_embeddings, build_ocr
+from contract_rag.ai.base import (
+    EmbeddingProvider,
+    LLMProvider,
+    OCRProvider,
+    ProviderNotConfigured,
+)
+from contract_rag.ai.registry import build_embeddings, build_llm, build_ocr
 from contract_rag.core.config import Settings, get_settings
 from contract_rag.core.db import get_sessionmaker
 from contract_rag.documents.models import Document, DocumentStatus
@@ -73,6 +78,8 @@ async def process_document(context: JobContext, document_id: str) -> str:
         status = await pipeline.run(uuid.UUID(document_id), attempt=attempt)
     except PermanentIngestionError:
         return "failed"
+    if status is DocumentStatus.INDEXED:
+        await enqueue_extraction(uuid.UUID(document_id))
     return status.value if status else "missing"
 
 
@@ -108,3 +115,36 @@ async def requeue_stale(timestamp: int) -> int:
     if count:
         logger.info("documents remis en file", extra={"count": count})
     return count
+
+
+def optional_llm(settings: Settings) -> LLMProvider | None:
+    try:
+        return build_llm(settings)
+    except ProviderNotConfigured:
+        return None
+
+
+@app.task(
+    queue="analysis",
+    name="analysis.extract_fields",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=10),
+)
+async def extract_fields(document_id: str) -> int:
+    """Extraction structurée (règles + LLM si configuré) après l'indexation."""
+    from contract_rag.extraction.service import extract_document_fields
+
+    report = await extract_document_fields(
+        get_sessionmaker(), uuid.UUID(document_id), llm=optional_llm(get_settings())
+    )
+    return len(report.selected)
+
+
+async def enqueue_extraction(document_id: uuid.UUID, *, priority: int = PRIORITY_BULK) -> bool:
+    lock = f"extract:{document_id}"
+    try:
+        await extract_fields.configure(
+            lock=lock, queueing_lock=lock, priority=priority
+        ).defer_async(document_id=str(document_id))
+    except AlreadyEnqueued:
+        return False
+    return True

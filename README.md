@@ -10,7 +10,11 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 > jeu d'évaluation. Lot 4 : OCR conditionnel des pages scannées (service Tesseract
 > `services/ocr_tesseract`, profil Compose `ocr`, ou VLM via API compatible OpenAI),
 > tableaux des PDF numériques, XLSX, bordereaux de prix (Qté × PU contrôlé en Decimal),
-> banc d'essai OCR (`bench/ocr/protocol.md`).
+> banc d'essai OCR (`bench/ocr/protocol.md`). Lot 5 : extraction structurée (15 champs :
+> n°, objet, titulaire, dates, montants HT/TVA/TTC, délai, paiement, avance, retenue,
+> caution, pénalités, garantie) par règles puis LLM avec citation vérifiée, provenance
+> explicite/déduite/calculée, validation humaine (`PATCH /v1/fields/{id}`), recherche
+> transversale (`POST /v1/contracts/search`) et filtres structurés dans la recherche.
 
 ## Arborescence
 

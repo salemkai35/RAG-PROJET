@@ -20,6 +20,7 @@ from contract_rag.auth.acl import document_visibility_clause
 from contract_rag.auth.principal import CurrentUser
 from contract_rag.core.config import Settings
 from contract_rag.documents.models import Contract, Document, DocumentStatus
+from contract_rag.extraction.queries import fact_clauses
 from contract_rag.ingestion.models import ChunkRow
 from contract_rag.search.schemas import Hit, SearchFilters, SearchResponse
 from contract_rag.search.text import fold
@@ -50,6 +51,7 @@ def filter_clauses(user: CurrentUser, filters: SearchFilters) -> list[ColumnElem
         clauses.append(Document.contract_id.in_(filters.contract_ids))
     if filters.kinds:
         clauses.append(Document.kind.in_(filters.kinds))
+    clauses.extend(fact_clauses(filters.facts))
     return clauses
 
 

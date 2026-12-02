@@ -243,6 +243,58 @@ class Tools:
             lines.append(line)
         return "\n".join(lines)
 
+    async def find_contracts(
+        self,
+        contractor: str = "",
+        amount_ht_min: str = "",
+        amount_ht_max: str = "",
+        signed_from: str = "",
+        signed_to: str = "",
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Recherche transversale des marchés par critères structurés (valeurs extraites).
+        :param contractor: Partie du nom de l'entreprise titulaire (facultatif).
+        :param amount_ht_min: Montant HT minimal en dinars, chiffres seuls (facultatif).
+        :param amount_ht_max: Montant HT maximal en dinars, chiffres seuls (facultatif).
+        :param signed_from: Date de signature minimale au format AAAA-MM-JJ (facultatif).
+        :param signed_to: Date de signature maximale au format AAAA-MM-JJ (facultatif).
+        :return: Tableau Markdown des marchés trouvés avec leurs valeurs clés.
+        """
+        facts: dict[str, str] = {}
+        for key, value in (
+            ("contractor", contractor),
+            ("amount_ht_min", amount_ht_min),
+            ("amount_ht_max", amount_ht_max),
+            ("signed_from", signed_from),
+            ("signed_to", signed_to),
+        ):
+            if value and value.strip():
+                facts[key] = value.strip()
+        try:
+            rows = await self._call(__user__, "POST", "/v1/contracts/search", {"facts": facts})
+        except ServiceError as exc:
+            return str(exc)
+        if not rows:
+            return "Aucun marché ne correspond à ces critères."
+
+        def cell(row: dict, name: str) -> str:
+            fact = (row.get("facts") or {}).get(name) or {}
+            text = str(fact.get("value_text") or "—").replace("|", "\\|")
+            return text if fact.get("status") != "pending" else f"{text} (à valider)"
+
+        lines = [
+            "| Document | N° | Titulaire | Montant HT | Délai | Signature |",
+            "|---|---|---|---|---|---|",
+        ]
+        for row in rows[:50]:
+            title = str(row.get("title", "")).replace("|", "\\|")
+            lines.append(
+                f"| {title} | {cell(row, 'contract_number')} | {cell(row, 'contractor')} | "
+                f"{cell(row, 'amount_ht')} | {cell(row, 'duration')} | {cell(row, 'signed_date')} |"
+            )
+        return "\n".join(lines)
+
     async def list_projects(self, __user__: dict | None = None) -> str:
         """
         Liste les projets accessibles (code et nom), utile avant d'importer un document.

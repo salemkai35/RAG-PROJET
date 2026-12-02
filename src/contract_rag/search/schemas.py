@@ -6,10 +6,29 @@ Ces schémas sont aussi le contrat des clients Open WebUI (Pipe/Tool) et de l'é
 from __future__ import annotations
 
 import uuid
+from datetime import date
+from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
 from contract_rag.documents.models import DocumentKind
+
+
+class FactFilters(BaseModel):
+    """Filtres structurés sur les valeurs extraites retenues (non rejetées) — lot 5.
+
+    Les durées sont comparées en jours (1 mois = 30 jours, 1 an = 365 jours : approximation).
+    """
+
+    contractor: str | None = Field(default=None, max_length=200)  # sous-chaîne, sans casse
+    contract_number: str | None = Field(default=None, max_length=100)
+    amount_ht_min: Decimal | None = None
+    amount_ht_max: Decimal | None = None
+    signed_from: date | None = None
+    signed_to: date | None = None
+    duration_days_max: int | None = Field(default=None, ge=0)
+    duration_days_min: int | None = Field(default=None, ge=0)
+    validated_only: bool = False  # uniquement des valeurs validées/corrigées par un humain
 
 
 class SearchFilters(BaseModel):
@@ -18,6 +37,7 @@ class SearchFilters(BaseModel):
     contract_ids: list[uuid.UUID] | None = None
     kinds: list[DocumentKind] | None = None
     include_superseded: bool = False  # versions antérieures exclues par défaut
+    facts: FactFilters | None = None
 
 
 class SearchRequest(BaseModel):
