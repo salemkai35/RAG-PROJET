@@ -1,0 +1,34 @@
+# Contexte de build : on exclut tout ce qui n'est pas nécessaire à l'image.
+.git
+.gitignore
+.claude
+.venv
+**/__pycache__
+**/*.py[cod]
+.mypy_cache
+.ruff_cache
+.pytest_cache
+dist
+build
+*.egg-info
+
+# Secrets, certificats, environnement : jamais dans l'image
+secrets
+tls
+.env
+.env.*
+*.pem
+*.key
+*.crt
+
+# Données locales
+data
+backups
+offline-bundle
+
+# Tests et infra (inutiles dans l'image)
+tests
+compose*.yaml
+docker/nginx
+docker/postgres
+scripts

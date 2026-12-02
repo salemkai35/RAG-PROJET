@@ -1,0 +1,50 @@
+# Override de développement (Docker Desktop) :
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+
+x-app-dev-env: &app-dev-env
+  CRAG_ENV: dev
+  CRAG_ALLOW_EXTERNAL_PROVIDERS: "true"
+
+x-app-build: &app-build
+  context: .
+  dockerfile: docker/app.Dockerfile
+
+services:
+  migrate:
+    image: contract-rag:dev
+    build: *app-build
+    environment:
+      <<: *app-dev-env
+
+  api:
+    image: contract-rag:dev
+    build: *app-build
+    environment:
+      <<: *app-dev-env
+    ports:
+      - "127.0.0.1:8000:8000" # debug uniquement
+    networks:
+      - app
+      - data
+      - ai_egress
+
+  worker:
+    image: contract-rag:dev
+    build: *app-build
+    environment:
+      <<: *app-dev-env
+
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432" # accès depuis l'hôte (psql, tests d'intégration)
+    networks:
+      - data
+      - devdb
+
+  nginx:
+    ports:
+      - "127.0.0.1:8443:8443"
+
+networks:
+  # Réseau non interne, nécessaire pour publier le port de postgres ('data' est internal).
+  devdb: {}

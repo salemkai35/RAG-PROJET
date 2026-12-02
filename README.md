@@ -1,0 +1,60 @@
+# Contract RAG
+
+Plateforme RAG pour les contrats de construction (IAP — Département Études & Projets).
+Monolithe modulaire : FastAPI + worker Procrastinate + PostgreSQL 18/pgvector, derrière
+Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
+
+> **État : lot 1 (socle).** Authentification, contrôle d'accès, audit, migrations,
+> stockage, AI Provider Layer, Docker. L'ingestion arrive au lot 2.
+
+## Arborescence
+
+| Chemin | Contenu |
+|---|---|
+| `src/contract_rag/core` | configuration (`CRAG_*`), base de données, logs JSON |
+| `src/contract_rag/auth` | jeton d'identité Open WebUI, utilisateurs, rôles, ACL |
+| `src/contract_rag/audit` | journal d'audit (ajout seul) |
+| `src/contract_rag/documents` | projets, contrats, documents (modèles) |
+| `src/contract_rag/storage` | stockage adressé par SHA-256 (volume disque) |
+| `src/contract_rag/ai` | fournisseurs IA interchangeables (OpenAI-compatible, TEI, OCR) |
+| `src/contract_rag/api` | routes `/health`, `/ready`, `/v1/...` |
+| `migrations/` | Alembic |
+| `docker/`, `compose*.yaml` | images, Nginx, init PostgreSQL |
+| `scripts/` | génération des secrets et du certificat de dev |
+| `tests/` | unitaires et intégration (PostgreSQL réel) |
+
+## Développement (poste Windows)
+
+```powershell
+uv sync                                  # Python 3.12 + dépendances
+uv run pytest tests/unit                 # tests unitaires
+uv run --with pgserver pytest            # + intégration sur un PostgreSQL jetable local
+uv run ruff check src tests; uv run mypy src
+```
+
+Les tests d'intégration utilisent `CRAG_TEST_DATABASE_URL` (URL superuser) si elle est
+définie, sinon un serveur `pgserver` jetable (PostgreSQL 16 : la production est en 18).
+
+## Démarrage Docker (nécessite Docker)
+
+```powershell
+uv run python scripts/gen_secrets.py     # crée ./secrets/* (jamais commités)
+bash scripts/dev_cert.sh                 # certificat auto-signé dans ./tls/
+copy .env.example .env                   # puis renseigner PUBLIC_URL, CRAG_BOOTSTRAP_ADMIN_EMAILS
+docker compose -f compose.yaml -f compose.dev.yaml up --build
+```
+
+Interface : `https://localhost:8443`. Un jeton d'identité de test s'obtient par
+`python -m contract_rag.cli mint-token --email <e-mail> --subject <id>`.
+
+## Modèle de sécurité (résumé)
+
+- Open WebUI authentifie l'utilisateur ; ses Pipe/Tools envoient à l'API un **jeton HS256
+  de 60 s** (secret partagé réservé aux administrateurs Open WebUI).
+- Les droits sont décidés **uniquement par le backend** : rôles `admin` / `gestionnaire` /
+  `lecteur` + ACL par projet ou document (utilisateur ou groupe). Un nouvel utilisateur est
+  `lecteur` sans aucun droit.
+- **Interdire aux utilisateurs Open WebUI la création de Tools/Functions** (sinon exécution
+  de code côté serveur et usurpation d'identité possibles). `ENABLE_SIGNUP=false`.
+- Rôles PostgreSQL séparés : `rag_owner` (migrations) et `rag_app` (DML, audit non modifiable).
+- En production, `CRAG_ALLOW_EXTERNAL_PROVIDERS=false` : seuls les hôtes IA listés sont joignables.

@@ -1,0 +1,231 @@
+# Contract RAG - définition de base. À utiliser avec compose.dev.yaml ou compose.prod.yaml :
+#   docker compose -f compose.yaml -f compose.dev.yaml up --build
+# Aucun port n'est publié ici : c'est le rôle des overrides.
+
+name: ${COMPOSE_PROJECT_NAME:-contract-rag}
+
+# Variables communes api / worker / migrate (CRAG_ENV et CRAG_ALLOW_EXTERNAL_PROVIDERS : dans les overrides).
+x-app-env: &app-env
+  CRAG_LOG_LEVEL: ${CRAG_LOG_LEVEL:-INFO}
+  CRAG_DB_HOST: postgres
+  CRAG_DB_PORT: "5432"
+  CRAG_DB_NAME: contract_rag
+  CRAG_DB_USER: rag_app
+  CRAG_DB_PASSWORD_FILE: /run/secrets/db_app_password
+  CRAG_IDENTITY_TOKEN_SECRET_FILE: /run/secrets/identity_token_secret
+  CRAG_DOWNLOAD_URL_SECRET_FILE: /run/secrets/download_url_secret
+  CRAG_BOOTSTRAP_ADMIN_EMAILS: ${CRAG_BOOTSTRAP_ADMIN_EMAILS:-}
+  CRAG_STORAGE_ROOT: /data/documents
+  CRAG_AI_ALLOWED_HOSTS: ${CRAG_AI_ALLOWED_HOSTS:-}
+  CRAG_LLM_PROVIDER: ${CRAG_LLM_PROVIDER:-none}
+  CRAG_LLM_BASE_URL: ${CRAG_LLM_BASE_URL:-}
+  CRAG_LLM_MODEL: ${CRAG_LLM_MODEL:-}
+  CRAG_EMBEDDING_PROVIDER: ${CRAG_EMBEDDING_PROVIDER:-none}
+  CRAG_EMBEDDING_BASE_URL: ${CRAG_EMBEDDING_BASE_URL:-}
+  CRAG_EMBEDDING_MODEL: ${CRAG_EMBEDDING_MODEL:-}
+  # Dimension des embeddings : obligatoire à partir du lot 3 (doit correspondre au schéma).
+  CRAG_EMBEDDING_DIM: ${CRAG_EMBEDDING_DIM:-}
+  CRAG_RERANK_PROVIDER: ${CRAG_RERANK_PROVIDER:-none}
+  CRAG_RERANK_BASE_URL: ${CRAG_RERANK_BASE_URL:-}
+  CRAG_RERANK_MODEL: ${CRAG_RERANK_MODEL:-}
+  CRAG_OCR_PROVIDER: ${CRAG_OCR_PROVIDER:-none}
+  CRAG_OCR_BASE_URL: ${CRAG_OCR_BASE_URL:-}
+  CRAG_OCR_MODEL: ${CRAG_OCR_MODEL:-}
+  # Clés d'API des fournisseurs (CRAG_LLM_API_KEY_FILE, CRAG_EMBEDDING_API_KEY_FILE) : à ajouter
+  # avec un secret Docker dédié si le fournisseur en exige une.
+
+# Durcissement commun api / worker / migrate.
+x-app-hardening: &app-hardening
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg18 # tag vérifié sur Docker Hub ; figer par digest en prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_superuser_password
+    secrets:
+      - db_superuser_password
+      - db_owner_password
+      - db_app_password
+    volumes:
+      # Image PG 18 : le répertoire de données est sous /var/lib/postgresql (sous-dossier par version),
+      # donc on monte le volume à cet endroit et non plus sur .../data. à vérifier (README de l'image)
+      - pg_data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # -h 127.0.0.1 : pendant l'init, le serveur temporaire n'écoute que sur le socket Unix.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    networks:
+      - data
+    logging: *default-logging
+
+  migrate:
+    image: ${APP_IMAGE:-contract-rag:dev}
+    # One-shot : exécute les migrations avec le rôle rag_owner puis s'arrête (pas de restart).
+    command: ["python", "-m", "contract_rag.cli", "migrate"]
+    restart: "no"
+    <<: *app-hardening
+    environment:
+      <<: *app-env
+      CRAG_DB_MIGRATION_USER: rag_owner
+      CRAG_DB_MIGRATION_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets:
+      - db_owner_password
+      - db_app_password
+      - identity_token_secret
+      - download_url_secret
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true # le HEALTHCHECK de l'image cible l'API
+    networks:
+      - data
+    logging: *default-logging
+
+  api:
+    image: ${APP_IMAGE:-contract-rag:dev}
+    restart: unless-stopped
+    <<: *app-hardening
+    environment:
+      <<: *app-env
+    secrets:
+      - db_app_password
+      - identity_token_secret
+      - download_url_secret
+    volumes:
+      - documents:/data/documents
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    # Le HEALTHCHECK de l'image (GET /health) s'applique.
+    networks:
+      - app
+      - data
+      - ai_egress # en prod, filtré par le pare-feu hôte vers le seul serveur IA
+    logging: *default-logging
+
+  worker:
+    image: ${APP_IMAGE:-contract-rag:dev}
+    command: ["procrastinate", "--app=contract_rag.worker.app", "worker"]
+    restart: unless-stopped
+    <<: *app-hardening
+    environment:
+      <<: *app-env
+    secrets:
+      - db_app_password
+      - identity_token_secret
+      - download_url_secret
+    volumes:
+      - documents:/data/documents
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true # le HEALTHCHECK de l'image cible l'API (port 8000), absent du worker
+    networks:
+      - data
+      - ai_egress # en prod, filtré par le pare-feu hôte vers le seul serveur IA
+    logging: *default-logging
+
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:v0.13.4 # release vérifiée sur GitHub ; tag ghcr à vérifier ; figer par digest en prod
+    restart: unless-stopped
+    # Contient WEBUI_SECRET_KEY (généré par scripts/gen_secrets.py).
+    env_file:
+      - ./secrets/openwebui.env
+    environment:
+      ENABLE_SIGNUP: "false"             # vérifié (docs.openwebui.com, env-configuration)
+      WEBUI_URL: ${PUBLIC_URL:?définir PUBLIC_URL dans .env} # vérifié (docs.openwebui.com)
+      OFFLINE_MODE: "true"               # à vérifier
+      HF_HUB_OFFLINE: "1"                # à vérifier
+      ANONYMIZED_TELEMETRY: "false"      # à vérifier
+      SCARF_NO_ANALYTICS: "true"         # à vérifier
+      DO_NOT_TRACK: "true"               # à vérifier
+      ENABLE_OLLAMA_API: "false"         # à vérifier
+      RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false" # à vérifier
+      RAG_RERANKING_MODEL_AUTO_UPDATE: "false" # à vérifier
+      WHISPER_MODEL_AUTO_UPDATE: "false" # à vérifier
+      ENABLE_COMMUNITY_SHARING: "false"  # à vérifier
+    volumes:
+      - openwebui_data:/app/backend/data # chemin des données dans le conteneur : à vérifier
+    # Volontairement absent du réseau data : aucun accès direct à PostgreSQL.
+    networks:
+      - app
+    logging: *default-logging
+
+  nginx:
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine # tag vérifié sur Docker Hub ; figer par digest en prod
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./tls:/etc/nginx/tls:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      openwebui:
+        condition: service_started
+    networks:
+      - edge
+      - app
+    logging: *default-logging
+
+networks:
+  # Seul réseau sur lequel nginx publie des ports (voir overrides).
+  edge: {}
+  # internal: true => ni accès sortant ni port publiable ; nginx publie via edge. à vérifier (comportement Docker)
+  app:
+    internal: true
+  # Base de données : aucun accès extérieur.
+  data:
+    internal: true
+  # Sortie vers le serveur IA. En prod, filtrée par le pare-feu de l'hôte (seul serveur IA autorisé).
+  ai_egress: {}
+
+volumes:
+  pg_data: {}
+  documents: {}
+  openwebui_data: {}
+
+# Fichiers secrets (jamais dans le dépôt) : voir secrets/README.md.
+secrets:
+  db_superuser_password:
+    file: ./secrets/db_superuser_password
+  db_owner_password:
+    file: ./secrets/db_owner_password
+  db_app_password:
+    file: ./secrets/db_app_password
+  identity_token_secret:
+    file: ./secrets/identity_token_secret
+  download_url_secret:
+    file: ./secrets/download_url_secret
