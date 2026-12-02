@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     download_url_secret: SecretStr | None = None
     download_url_secret_file: Path | None = None
     download_url_ttl_seconds: int = 600
+    # URL publique (ex. https://rag.iap.dz) pour des liens absolus ; vide = liens relatifs.
+    public_url: str = ""
 
     # --- Stockage ----------------------------------------------------------
     storage_root: Path = Path("/data/documents")

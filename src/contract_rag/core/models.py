@@ -12,6 +12,7 @@ from contract_rag.ingestion.models import (
     IngestionEvent,
     PriceItemRow,
 )
+from contract_rag.reporting.models import Report
 
 __all__ = [
     "AclEntry",
@@ -22,6 +23,7 @@ __all__ = [
     "DocumentParse",
     "ExtractedField",
     "PriceItemRow",
+    "Report",
     "IngestionEvent",
     "Company",
     "Contract",

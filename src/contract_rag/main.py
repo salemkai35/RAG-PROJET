@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 
 from contract_rag import __version__
-from contract_rag.api import documents, extraction, health, search, v1
+from contract_rag.api import compare, documents, extraction, health, search, v1
 from contract_rag.core.config import Settings, get_settings
 from contract_rag.core.db import dispose_engine
 from contract_rag.core.logging import configure_logging, request_id_var
@@ -72,6 +72,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(documents.router)
     app.include_router(search.router)
     app.include_router(extraction.router)
+    app.include_router(compare.router)
+    app.include_router(compare.downloads)
     return app
 
 

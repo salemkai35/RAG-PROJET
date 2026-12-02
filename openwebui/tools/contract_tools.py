@@ -164,6 +164,9 @@ class Tools:
         TOKEN_ISSUER: str = Field(default="open-webui", description="Claim iss")
         TOKEN_AUDIENCE: str = Field(default="contract-rag", description="Claim aud")
         TIMEOUT_SECONDS: int = Field(default=120, description="Délai maximal des appels")
+        PUBLIC_URL: str = Field(
+            default="", description="URL publique (https://…) pour les liens de téléchargement"
+        )
 
     def __init__(self) -> None:
         self.valves = self.Valves()
@@ -294,6 +297,98 @@ class Tools:
                 f"{cell(row, 'amount_ht')} | {cell(row, 'duration')} | {cell(row, 'signed_date')} |"
             )
         return "\n".join(lines)
+
+    def _download_line(self, payload: dict) -> str:
+        report = payload.get("report") or {}
+        url = str(report.get("download_url") or "")
+        if not url:
+            return ""
+        if url.startswith("/"):
+            url = self.valves.PUBLIC_URL.rstrip("/") + url
+        return f"\n\n[Télécharger le fichier Excel]({url}) (lien valable 10 minutes)"
+
+    def _resolve_error(self, exc: "ServiceError") -> str:
+        return f"{exc} — précisez le document (nom de fichier ou numéro exact)."
+
+    async def compare_contracts(
+        self, documents: str, export_excel: bool = True, __user__: dict | None = None
+    ) -> str:
+        """
+        Compare les valeurs clés (montants, délais, taux, garanties) de plusieurs marchés.
+        Les écarts sont calculés par l'application, jamais estimés.
+        :param documents: Noms de fichiers ou numéros de marchés séparés par des points-virgules
+            (le premier sert de référence), ex. "IAP-EP-2025-013; IAP-EP-2025-014".
+        :param export_excel: Produire aussi un fichier Excel téléchargeable.
+        :return: Tableau Markdown des écarts et, le cas échéant, lien de téléchargement.
+        """
+        refs = [d.strip() for d in documents.split(";") if d.strip()]
+        if len(refs) < 2:
+            return "Indiquez au moins deux documents séparés par « ; »."
+        try:
+            payload = await self._call(
+                __user__, "POST", "/v1/compare/fields", {"documents": refs, "export": export_excel}
+            )
+        except ServiceError as exc:
+            return self._resolve_error(exc)
+        cmp = payload.get("comparison") or {}
+        docs = cmp.get("documents") or []
+        header = "| Champ | " + " | ".join(str(d.get("title", "")) for d in docs) + " |"
+        lines = [header, "|---" * (len(docs) + 1) + "|"]
+        for row in cmp.get("rows") or []:
+            cells = []
+            for cell in row.get("cells") or []:
+                value = (cell.get("value") or {}).get("value_text") or "—"
+                dev = cell.get("deviation") or {}
+                if dev.get("comparable") and dev.get("relative_pct") is not None:
+                    value += f" ({float(dev['relative_pct']):+.2f} %)"
+                if cell.get("uncertain"):
+                    value += " ⚠"
+                cells.append(str(value).replace("|", "\\|"))
+            lines.append(f"| {row.get('label', row.get('field'))} | " + " | ".join(cells) + " |")
+        notes = "\n".join(f"- {w}" for w in cmp.get("warnings") or [])
+        legend = "\n\n⚠ = valeur à vérifier (déduite, calculée, non validée ou peu sûre)."
+        return (
+            "\n".join(lines)
+            + legend
+            + (f"\n\n{notes}" if notes else "")
+            + self._download_line(payload)
+        )
+
+    async def compare_bordereaux(
+        self,
+        document_a: str,
+        document_b: str,
+        export_excel: bool = True,
+        __user__: dict | None = None,
+    ) -> str:
+        """
+        Compare ligne à ligne les bordereaux de prix de deux documents (quantités, prix
+        unitaires, montants), avec appariement des désignations.
+        :param document_a: Nom de fichier ou numéro du document de référence.
+        :param document_b: Nom de fichier ou numéro du document comparé.
+        :param export_excel: Produire aussi un fichier Excel téléchargeable.
+        :return: Synthèse Markdown et, le cas échéant, lien de téléchargement.
+        """
+        try:
+            payload = await self._call(
+                __user__,
+                "POST",
+                "/v1/compare/bordereaux",
+                {"document_a": document_a, "document_b": document_b, "export": export_excel},
+            )
+        except ServiceError as exc:
+            return self._resolve_error(exc)
+        cmp = payload.get("comparison") or {}
+        total = cmp.get("total_deviation") or {}
+        summary = [
+            f"- Total A : {cmp.get('total_a')} {cmp.get('currency') or ''}",
+            f"- Total B : {cmp.get('total_b')} {cmp.get('currency') or ''}",
+            f"- Écart : {total.get('absolute')} ({total.get('relative_pct')} %)",
+            f"- Lignes appariées : {cmp.get('matched')}, à vérifier : {cmp.get('uncertain')}, "
+            f"seulement A : {cmp.get('only_a')}, seulement B : {cmp.get('only_b')}",
+        ]
+        notes = "\n".join(f"- {w}" for w in cmp.get("warnings") or [])
+        return "\n".join(summary) + (f"\n\n{notes}" if notes else "") + self._download_line(payload)
 
     async def list_projects(self, __user__: dict | None = None) -> str:
         """

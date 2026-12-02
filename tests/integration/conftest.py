@@ -66,6 +66,7 @@ def database_url(admin_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[st
     monkeypatch.setenv("CRAG_ENV", "test")
     monkeypatch.setenv("CRAG_DATABASE_URL", url)
     monkeypatch.setenv("CRAG_IDENTITY_TOKEN_SECRET", SECRET)
+    monkeypatch.setenv("CRAG_DOWNLOAD_URL_SECRET", "u" * 48)
     monkeypatch.setenv("CRAG_BOOTSTRAP_ADMIN_EMAILS", "admin@iap.test")
     config_module.get_settings.cache_clear()
     command.upgrade(_alembic_config(), "head")

@@ -15,6 +15,11 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 > caution, pénalités, garantie) par règles puis LLM avec citation vérifiée, provenance
 > explicite/déduite/calculée, validation humaine (`PATCH /v1/fields/{id}`), recherche
 > transversale (`POST /v1/contracts/search`) et filtres structurés dans la recherche.
+> Lot 6 : comparaisons de champs et de bordereaux (écarts absolus/relatifs en Decimal,
+> devises avec taux saisi, HT/TTC, unités, appariement des désignations), exports Excel
+> sans formules (`POST /v1/compare/fields|bordereaux` avec `export`), liens de
+> téléchargement signés HMAC de 10 min (`/dl/...`), outils Open WebUI `compare_contracts`
+> et `compare_bordereaux`.
 
 ## Arborescence
 
