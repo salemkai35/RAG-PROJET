@@ -238,3 +238,27 @@ async def test_bordereau_comparison(api: httpx.AsyncClient, world: World, tmp_pa
     assert "report" in r.json()
     dl = await api.get(r.json()["report"]["download_url"])
     assert dl.status_code == 200 and dl.content[:2] == b"PK"
+
+
+async def test_report_inaccessible_after_access_revoked(
+    api: httpx.AsyncClient, world: World, corpus: Corpus, ready: dict[str, Document]
+) -> None:
+    from sqlalchemy import delete
+
+    from contract_rag.auth.models import AclEntry
+
+    a, b = _two_contracts(corpus, ready)
+    r = await api.post(
+        "/v1/compare/fields",
+        json={"documents": [a.filename, b.filename], "export": True},
+        headers=world.headers("lect"),
+    )
+    report = r.json()["report"]
+    assert (await api.get(report["download_url"])).status_code == 200
+    async with get_sessionmaker()() as s:
+        await s.execute(delete(AclEntry).where(AclEntry.user_id == world.users["lect"].id))
+        await s.commit()
+    # Le lien signé reste valide, mais les droits sur les sources sont revérifiés.
+    assert (await api.get(report["download_url"])).status_code == 404
+    link = await api.get(f"/v1/reports/{report['report_id']}/link", headers=world.headers("lect"))
+    assert link.status_code == 404

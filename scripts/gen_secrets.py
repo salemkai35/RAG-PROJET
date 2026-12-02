@@ -46,6 +46,10 @@ def main() -> None:
         created = _write_new(SECRETS_DIR / name, secrets.token_urlsafe(48))
         print(f"{'créé    ' if created else 'existant'}  {name}")
 
+    # Clé d'API IA : fichier VIDE par défaut (API internes sans clé) ; y coller la clé si besoin.
+    created = _write_new(SECRETS_DIR / "ai_api_key", "")
+    print(f"{'créé    ' if created else 'existant'}  ai_api_key (vide)")
+
     # openwebui.env reprend la valeur du fichier openwebui_secret_key (sans l'afficher).
     env_path = SECRETS_DIR / "openwebui.env"
     key = (SECRETS_DIR / "openwebui_secret_key").read_text(encoding="utf-8").strip()

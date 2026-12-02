@@ -63,3 +63,10 @@ def test_empty_env_values_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings(env="test")
     assert s.llm_base_url is None
     assert s.embedding_dim is None
+
+
+def test_empty_secret_file_means_no_secret(tmp_path: Path) -> None:
+    empty = tmp_path / "ai_api_key"
+    empty.write_text("\n", encoding="utf-8")
+    s = Settings(env="test", llm_api_key_file=empty)
+    assert s.llm_api_key is None

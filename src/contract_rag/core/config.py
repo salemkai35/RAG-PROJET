@@ -134,7 +134,8 @@ class Settings(BaseSettings):
                     value = file_path.read_text(encoding="utf-8").strip()
                 except OSError as exc:
                     raise ConfigError(f"Secret illisible pour {name}: {file_path}") from exc
-                object.__setattr__(self, name, SecretStr(value))
+                if value:  # fichier vide = secret non fourni
+                    object.__setattr__(self, name, SecretStr(value))
         return self
 
     @model_validator(mode="after")

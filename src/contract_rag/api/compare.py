@@ -128,6 +128,16 @@ def _sign(
         ) from exc
 
 
+async def _report_accessible(session: AsyncSession, user: CurrentUser, report: Report) -> bool:
+    """Le rapport appartient à l'utilisateur (ou admin) ET il lit toujours chaque source."""
+    if report.created_by != user.id and not user.is_admin:
+        return False
+    for raw in report.params.get("source_document_ids", []):
+        if not await can_access_document(session, user, uuid.UUID(raw)):
+            return False
+    return True
+
+
 def _safe_filename(title: str) -> str:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", title).strip("_")[:80] or "rapport"
     return f"{stem}_{datetime.now(UTC):%Y%m%d_%H%M%S}.xlsx"
@@ -143,6 +153,7 @@ async def _store_report(
     title: str,
     params: dict[str, Any],
     data: bytes,
+    source_ids: list[uuid.UUID],
     request: Request,
 ) -> dict[str, Any]:
     stored = await storage.put_bytes(data)
@@ -150,7 +161,10 @@ async def _store_report(
         kind=kind,
         title=title[:255],
         filename=_safe_filename(title),
-        params=jsonable_encoder(params, custom_encoder={Decimal: str}),
+        params={
+            **jsonable_encoder(params, custom_encoder={Decimal: str}),
+            "source_document_ids": [str(d) for d in source_ids],
+        },
         storage_key=stored.key,
         size_bytes=stored.size,
         created_by=user.id,
@@ -229,6 +243,7 @@ async def compare_fields_route(
             title=title,
             params=body.model_dump(mode="json"),
             data=data,
+            source_ids=[d.id for d in docs],
             request=request,
         )
     return _json(payload)
@@ -286,6 +301,7 @@ async def compare_bordereaux_route(
             title=title,
             params=body.model_dump(mode="json"),
             data=data,
+            source_ids=[doc_a.id, doc_b.id],
             request=request,
         )
     return _json(payload)
@@ -299,7 +315,7 @@ async def report_link(
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     report = await session.get(Report, report_id)
-    if report is None or (report.created_by != user.id and not user.is_admin):
+    if report is None or not await _report_accessible(session, user, report):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "rapport introuvable")
     link = _sign(settings, "report", report.id, user.id)
     return {"download_url": link.url, "expires_at": link.expires_at}
@@ -364,7 +380,7 @@ async def download(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "lien invalide ou expiré")
     if kind == "report":
         report = await session.get(Report, resource_id)
-        if report is None or (report.created_by != user.id and not user.is_admin):
+        if report is None or not await _report_accessible(session, user, report):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "fichier introuvable")
         key, filename, mime = report.storage_key, report.filename, XLSX_MIME
     else:

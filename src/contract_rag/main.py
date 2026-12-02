@@ -54,6 +54,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             request_id_var.reset(token)
         response.headers["X-Request-ID"] = rid
+        # En-têtes de sécurité (Nginx les pose aussi ; utiles si l'API est jointe directement).
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if request.url.path.startswith(("/v1/", "/dl/")):
+            response.headers.setdefault("Cache-Control", "no-store")
         logger.info(
             "requête",
             extra={

@@ -41,3 +41,11 @@ d'init qu'au **premier** démarrage de PostgreSQL. Changer le fichier ensuite ne
 - SELinux enforcing : le montage des secrets peut nécessiter un étiquetage adapté. à vérifier sur Rocky Linux 10.1.
 - Certificats TLS (`./tls/server.crt`, `server.key`) : la clé doit être lisible par l'utilisateur de nginx-unprivileged
   (uid 101, à vérifier).
+
+## Clé d'API des fournisseurs IA (`ai_api_key`)
+
+Créé VIDE par `scripts/gen_secrets.py`. Les API internes sans authentification n'en ont pas
+besoin. Si le serveur IA (vLLM, TEI) exige une clé, écrire la clé seule, sur une ligne, dans
+`secrets/ai_api_key`. Un fichier vide signifie « aucune clé » (aucun en-tête Authorization).
+En développement avec Mistral, ce même fichier contient la clé Mistral (documents fictifs
+uniquement).

@@ -24,6 +24,15 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 > détectées (montants, délais, clauses) **soumis à validation humaine**, état consolidé à une
 > date (`GET /v1/contracts/{id}/consolidated?at=`), nouvelles versions de documents
 > (`replaces_document_id` à l'import), outil Open WebUI `consolidated_contract`.
+> Lot 8 : contrôles de production (`cli check-config`, `cli verify-storage`), repérage des
+> instructions suspectes dans les documents, droits PostgreSQL de production testés,
+> scripts `preflight`, `backup`, `restore`, `restore_test`, `offline_bundle`,
+> `offline_install` (non exécutés : Docker absent du poste de développement), audit des
+> dépendances (aucune vulnérabilité connue au 03/12/2026).
+>
+> Documentation : [architecture](docs/SYSTEM_ARCHITECTURE.md) ·
+> [sécurité](docs/SECURITY.md) · [exploitation](docs/OPERATIONS.md) ·
+> [évaluation](docs/EVALUATION.md).
 
 ## Arborescence
 

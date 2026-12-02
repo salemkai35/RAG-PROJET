@@ -107,10 +107,16 @@ services:
     <<: *app-hardening
     environment:
       <<: *app-env
+      # Clé d'API des fournisseurs IA (fichier vide = pas de clé ; voir secrets/README.md).
+      CRAG_LLM_API_KEY_FILE: /run/secrets/ai_api_key
+      CRAG_EMBEDDING_API_KEY_FILE: /run/secrets/ai_api_key
+      CRAG_RERANK_API_KEY_FILE: /run/secrets/ai_api_key
+      CRAG_OCR_API_KEY_FILE: /run/secrets/ai_api_key
     secrets:
       - db_app_password
       - identity_token_secret
       - download_url_secret
+      - ai_api_key
     volumes:
       - documents:/data/documents
     depends_on:
@@ -132,10 +138,16 @@ services:
     <<: *app-hardening
     environment:
       <<: *app-env
+      # Clé d'API des fournisseurs IA (fichier vide = pas de clé ; voir secrets/README.md).
+      CRAG_LLM_API_KEY_FILE: /run/secrets/ai_api_key
+      CRAG_EMBEDDING_API_KEY_FILE: /run/secrets/ai_api_key
+      CRAG_RERANK_API_KEY_FILE: /run/secrets/ai_api_key
+      CRAG_OCR_API_KEY_FILE: /run/secrets/ai_api_key
     secrets:
       - db_app_password
       - identity_token_secret
       - download_url_secret
+      - ai_api_key
     volumes:
       - documents:/data/documents
     depends_on:
@@ -241,3 +253,5 @@ secrets:
     file: ./secrets/identity_token_secret
   download_url_secret:
     file: ./secrets/download_url_secret
+  ai_api_key:
+    file: ./secrets/ai_api_key

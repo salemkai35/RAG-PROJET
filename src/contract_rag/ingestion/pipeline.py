@@ -49,6 +49,7 @@ from contract_rag.search.text import (
     chunk_search_meta,
     chunk_search_text,
 )
+from contract_rag.security.injection import detect_injection
 from contract_rag.storage.base import StorageBackend
 
 logger = logging.getLogger(__name__)
@@ -449,6 +450,17 @@ class Pipeline:
                 notes.append(f"{low_conf} page(s) OCR à faible confiance : vérification humaine")
             if mismatches:
                 notes.append(f"{mismatches} ligne(s) de bordereau : Qté × PU ≠ montant")
+            contents = (
+                await s.scalars(select(ChunkRow.content).where(ChunkRow.document_id == document_id))
+            ).all()
+            suspicious = sum(1 for c in contents if detect_injection(c))
+            if suspicious:
+                # Les extraits restent traités comme des données ; on signale pour vérification.
+                notes.append(f"{suspicious} passage(s) contenant des instructions suspectes")
+                logger.warning(
+                    "instructions suspectes dans un document",
+                    extra={"document_id": str(document_id), "chunks": suspicious},
+                )
             if self._embedder is None:
                 notes.append("sans embeddings : recherche plein texte seule")
             target.status_detail = " ; ".join(notes) or None

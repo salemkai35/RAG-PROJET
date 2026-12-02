@@ -6,6 +6,10 @@
     jeton d'identité de test/administration (affiché sur stdout)
 ``python -m contract_rag.cli import-dir --project CODE --dir DOSSIER --as EMAIL`` :
     import en masse (mêmes contrôles que l'API), puis mise en file de l'ingestion
+``python -m contract_rag.cli check-config`` :
+    contrôles de configuration de production (secrets, hôtes IA, migrations, dimension…)
+``python -m contract_rag.cli verify-storage`` :
+    vérifie que chaque fichier référencé existe et correspond à son empreinte SHA-256
 """
 
 from __future__ import annotations
@@ -111,6 +115,51 @@ def import_dir(directory: Path, project: str, actor: str, kind: str) -> int:
     return result
 
 
+def check_config() -> int:
+    from alembic.script import ScriptDirectory
+
+    from contract_rag.core.db import get_sessionmaker
+    from contract_rag.ops.checks import database_checks, static_checks
+
+    settings = get_settings()
+    checks = static_checks(settings)
+
+    async def _db() -> None:
+        try:
+            async with get_sessionmaker()() as session:
+                script = ScriptDirectory.from_config(_alembic_config())
+                checks.extend(await database_checks(session, settings, script))
+        except Exception as exc:  # noqa: BLE001 - toute erreur de connexion est un échec du contrôle
+            from contract_rag.ops.checks import Check
+
+            checks.append(Check("base de données", "error", type(exc).__name__))
+
+    _run_async(_db())
+    symbols = {"ok": "OK  ", "warning": "AVERT", "error": "ÉCHEC"}
+    for c in checks:
+        print(f"[{symbols[c.level]}] {c.name} : {c.detail}")
+    return 1 if any(c.level == "error" for c in checks) else 0
+
+
+def verify_storage_cmd() -> int:
+    from contract_rag.core.db import get_sessionmaker
+    from contract_rag.ops.checks import verify_storage
+    from contract_rag.storage.factory import get_storage
+
+    async def _go() -> int:
+        async with get_sessionmaker()() as session:
+            report = await verify_storage(session, get_storage(get_settings()))
+        print(f"fichiers vérifiés : {report.checked}")
+        for label in report.missing:
+            print(f"  MANQUANT  {label}")
+        for label in report.corrupted:
+            print(f"  ALTÉRÉ    {label}")
+        return 0 if report.ok else 1
+
+    result: int = _run_async(_go())
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="contract_rag.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -125,9 +174,15 @@ def main(argv: list[str] | None = None) -> int:
     imp.add_argument("--dir", required=True, type=Path)
     imp.add_argument("--as", dest="actor", required=True, help="e-mail d'un admin/gestionnaire")
     imp.add_argument("--kind", default="autre")
+    sub.add_parser("check-config", help="contrôler la configuration de production")
+    sub.add_parser("verify-storage", help="vérifier l'intégrité des fichiers stockés")
     args = parser.parse_args(argv)
     if args.cmd == "migrate":
         return migrate()
+    if args.cmd == "check-config":
+        return check_config()
+    if args.cmd == "verify-storage":
+        return verify_storage_cmd()
     if args.cmd == "import-dir":
         return import_dir(args.dir, args.project, args.actor, args.kind)
     return mint_token(args.email, args.subject, args.name, args.ttl)

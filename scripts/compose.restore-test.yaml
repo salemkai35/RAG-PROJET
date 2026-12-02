@@ -1,0 +1,26 @@
+# Override du test de restauration (scripts/restore_test.sh), à utiliser APRÈS compose.yaml et compose.prod.yaml,
+# avec COMPOSE_PROJECT_NAME=crag-restore-test. Aucun port publié, secrets jetables, nginx et openwebui désactivés.
+# Les balises !reset / !override exigent Docker Compose >= 2.24 : à vérifier (doc Compose, « merge »).
+services:
+  postgres:
+    ports: !reset []
+  nginx:
+    ports: !reset []
+    profiles: ["restore-test-disabled"] # jamais activé : le service ne démarre pas
+  openwebui:
+    profiles: ["restore-test-disabled"]
+    env_file: !override
+      - ${CRAG_TEST_SECRETS_DIR:?dossier de secrets jetables non défini}/openwebui.env
+
+# Secrets jetables générés par restore_test.sh (chemin fourni par CRAG_TEST_SECRETS_DIR).
+secrets:
+  db_superuser_password:
+    file: ${CRAG_TEST_SECRETS_DIR:?}/db_superuser_password
+  db_owner_password:
+    file: ${CRAG_TEST_SECRETS_DIR:?}/db_owner_password
+  db_app_password:
+    file: ${CRAG_TEST_SECRETS_DIR:?}/db_app_password
+  identity_token_secret:
+    file: ${CRAG_TEST_SECRETS_DIR:?}/identity_token_secret
+  download_url_secret:
+    file: ${CRAG_TEST_SECRETS_DIR:?}/download_url_secret
