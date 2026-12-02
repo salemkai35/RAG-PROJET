@@ -15,15 +15,23 @@ import os
 import tempfile
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from urllib.parse import urlsplit
 
+import httpx
 import psycopg
 import pytest
 from alembic import command
+from procrastinate.testing import InMemoryConnector
 
 from contract_rag.cli import _alembic_config
 from contract_rag.core import config as config_module
 from contract_rag.core import db as db_module
+from contract_rag.core.config import get_settings
+from contract_rag.main import create_app
+from contract_rag.worker import app as worker_app
+from tests.fixtures.fake_contracts import ContractSpec, generate_corpus
+from tests.integration.support import World
 
 SECRET = "t" * 48
 
@@ -74,3 +82,39 @@ async def engine_reset(database_url: str) -> AsyncIterator[None]:
     await db_module.dispose_engine()
     yield
     await db_module.dispose_engine()
+
+
+# --- Données d'ingestion partagées (lots 2 et suivants) ------------------------------
+@pytest.fixture(scope="session")
+def corpus(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, list[ContractSpec]]:
+    out = tmp_path_factory.mktemp("corpus")
+    return out, generate_corpus(out, n=20, seed=42)
+
+
+@pytest.fixture
+def queue() -> Iterator[InMemoryConnector]:
+    connector = InMemoryConnector()
+    with worker_app.replace_connector(connector):
+        yield connector
+
+
+@pytest.fixture
+def env(database_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    storage = tmp_path / "storage"
+    storage.mkdir()
+    monkeypatch.setenv("CRAG_STORAGE_ROOT", str(storage))
+    config_module.get_settings.cache_clear()
+
+
+@pytest.fixture
+async def world(env: None, engine_reset: None) -> World:
+    w = World()
+    await w.persist()
+    return w
+
+
+@pytest.fixture
+async def client(world: World, queue: InMemoryConnector) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=create_app(get_settings()))
+    async with httpx.AsyncClient(transport=transport, base_url="http://api") as c:
+        yield c

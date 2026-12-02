@@ -1,0 +1,307 @@
+"""
+title: Outils Contrats
+author: Contract RAG
+description: Recherche, liste et import de documents dans le service Contract RAG.
+version: 0.1.0
+requirements:
+"""
+
+# Structure Tools (class Tools, Valves, __user__, __files__) non confirmée dans la doc
+# officielle (docs.openwebui.com inaccessible lors de l'écriture) : à vérifier sur v0.13.4.
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import mimetypes
+import os
+import time
+import urllib.error
+import urllib.request
+import uuid
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+_DENIED = "Accès refusé par le service des contrats."
+_GENERIC = "Le service des contrats est momentanément indisponible. Réessayez plus tard."
+_DETAIL_CODES = {404, 409, 413, 415, 422}
+_KINDS = ("contrat", "avenant", "annexe", "bordereau", "cahier_charges", "proces_verbal", "autre")
+
+
+class ServiceError(Exception):
+    """Erreur destinée à l'utilisateur (message déjà nettoyé)."""
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def make_identity_token(
+    secret: str, issuer: str, audience: str, user: dict | None, now: int | None = None
+) -> str:
+    """Fabrique le JWT HS256 d'identité (60 s) à partir de l'utilisateur Open WebUI."""
+    if not user or not user.get("id") or not user.get("email"):
+        raise ServiceError("Utilisateur Open WebUI non identifié : requête refusée.")
+    if not secret:
+        raise ServiceError(
+            "La Valve IDENTITY_SECRET n'est pas renseignée : demandez à un administrateur "
+            "de la configurer."
+        )
+    iat = int(time.time()) if now is None else now
+    claims: dict[str, Any] = {
+        "iss": issuer,
+        "aud": audience,
+        "sub": str(user["id"]),
+        "email": user["email"],
+        "name": user.get("name", "") or "",
+        "iat": iat,
+        "exp": iat + 60,
+    }
+    if user.get("role") is not None:
+        claims["owui_role"] = user.get("role")
+    header = {"alg": "HS256", "typ": "JWT"}
+    signing = (
+        _b64url(json.dumps(header, separators=(",", ":")).encode())
+        + "."
+        + _b64url(json.dumps(claims, separators=(",", ":")).encode())
+    )
+    sig = hmac.new(secret.encode(), signing.encode("ascii"), hashlib.sha256).digest()
+    return signing + "." + _b64url(sig)
+
+
+def _detail_message(raw: bytes) -> str | None:
+    try:
+        detail = json.loads(raw.decode("utf-8", "replace")).get("detail")
+    except (ValueError, AttributeError):
+        return None
+    if isinstance(detail, str) and detail.strip():
+        return detail.strip()
+    if isinstance(detail, list):
+        parts = [str(d.get("msg", "")) for d in detail if isinstance(d, dict)]
+        text = " ; ".join(p for p in parts if p)
+        return text or None
+    return None
+
+
+def _request_sync(url: str, data: bytes | None, headers: dict[str, str], timeout: float) -> Any:
+    if not url.lower().startswith(("http://", "https://")):
+        raise ServiceError("API_BASE_URL invalide (http:// ou https:// attendu).")
+    req = urllib.request.Request(url, data=data, headers=headers)  # noqa: S310
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            body = exc.read()
+        except Exception:
+            body = b""
+        if status in (401, 403):
+            raise ServiceError(_DENIED) from None
+        if status in _DETAIL_CODES:
+            raise ServiceError(_detail_message(body) or _GENERIC) from None
+        raise ServiceError(_GENERIC) from None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        raise ServiceError(_GENERIC) from None
+
+
+def _read_file(path: str) -> bytes:
+    with open(path, "rb") as fh:  # noqa: PTH123
+        return fh.read()
+
+
+def _encode_multipart(
+    fields: dict[str, str], filename: str, content: bytes, content_type: str
+) -> tuple[bytes, str]:
+    boundary = "----contractrag" + uuid.uuid4().hex
+    out = bytearray()
+    for key, value in fields.items():
+        out += f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n'.encode()
+        out += value.encode("utf-8") + b"\r\n"
+    safe_name = filename.replace('"', "").replace("\r", "").replace("\n", "")
+    out += (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+        f'filename="{safe_name}"\r\nContent-Type: {content_type}\r\n\r\n'
+    ).encode()
+    out += content + f"\r\n--{boundary}--\r\n".encode()
+    return bytes(out), f"multipart/form-data; boundary={boundary}"
+
+
+def _excerpt(text: str, limit: int = 400) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _find_path(item: dict) -> str | None:
+    """Chemin local d'un fichier joint ; structure de __files__ à vérifier."""
+    candidates = []
+    inner = item.get("file")
+    if isinstance(inner, dict):
+        candidates += [inner.get("path"), (inner.get("meta") or {}).get("path")]
+    candidates.append(item.get("path"))
+    for cand in candidates:
+        if isinstance(cand, str) and cand and os.path.isfile(cand):  # noqa: PTH113
+            return cand
+    return None
+
+
+def _file_name(item: dict) -> str:
+    inner = item.get("file") if isinstance(item.get("file"), dict) else {}
+    return str(
+        inner.get("filename")
+        or item.get("name")
+        or os.path.basename(_find_path(item) or "")
+        or "document"
+    )
+
+
+class Tools:
+    class Valves(BaseModel):
+        API_BASE_URL: str = Field(default="http://api:8000", description="URL du backend")
+        IDENTITY_SECRET: str = Field(default="", description="Secret HS256 partagé (admin)")
+        TOKEN_ISSUER: str = Field(default="open-webui", description="Claim iss")
+        TOKEN_AUDIENCE: str = Field(default="contract-rag", description="Claim aud")
+        TIMEOUT_SECONDS: int = Field(default=120, description="Délai maximal des appels")
+
+    def __init__(self) -> None:
+        self.valves = self.Valves()
+
+    async def _call(
+        self,
+        user: dict | None,
+        method: str,
+        path: str,
+        payload: dict | None = None,
+        raw: tuple[bytes, str] | None = None,
+    ) -> Any:
+        token = make_identity_token(
+            self.valves.IDENTITY_SECRET, self.valves.TOKEN_ISSUER, self.valves.TOKEN_AUDIENCE, user
+        )
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        data = None
+        if payload is not None:
+            data = json.dumps(payload).encode("utf-8")
+            headers["Content-Type"] = "application/json"
+        if raw is not None:
+            data, headers["Content-Type"] = raw
+        url = self.valves.API_BASE_URL.rstrip("/") + path
+        return await asyncio.to_thread(
+            _request_sync, url, data, headers, float(self.valves.TIMEOUT_SECONDS)
+        )
+
+    async def search_contracts(self, query: str, __user__: dict | None = None) -> str:
+        """
+        Recherche des passages pertinents dans les contrats auxquels l'utilisateur a accès.
+        Utiliser pour retrouver une clause, un article ou une mention précise.
+        :param query: Texte de la recherche (mots-clés ou phrase).
+        :return: Les 8 meilleurs passages (titre, article, pages, extrait) en Markdown.
+        """
+        if not (query or "").strip():
+            return "Précisez le texte à rechercher."
+        try:
+            res = await self._call(
+                __user__, "POST", "/v1/search", {"query": query.strip(), "filters": {}, "limit": 8}
+            )
+        except ServiceError as exc:
+            return str(exc)
+        hits = (res.get("hits") or [])[:8]
+        if not hits:
+            return "Aucun passage trouvé."
+        blocks = []
+        for i, h in enumerate(hits, 1):
+            head = f"**{i}. {h.get('document_title') or h.get('original_filename') or ''}**"
+            if h.get("article_ref"):
+                head += f" — Article {h['article_ref']}"
+            if h.get("page_start") is not None:
+                end = h.get("page_end")
+                head += f" — p. {h['page_start']}" + (
+                    f"–{end}" if end not in (None, h["page_start"]) else ""
+                )
+            blocks.append(f"{head}\n> {_excerpt(h.get('content', ''))}")
+        return "\n\n".join(blocks)
+
+    async def list_documents(self, __user__: dict | None = None) -> str:
+        """
+        Liste les documents accessibles avec leur type et leur statut de traitement
+        (en attente, en cours, indexé, en erreur...).
+        :return: Liste Markdown des documents.
+        """
+        try:
+            docs = await self._call(__user__, "GET", "/v1/documents?limit=100")
+        except ServiceError as exc:
+            return str(exc)
+        if not docs:
+            return "Aucun document."
+        lines = []
+        for d in docs:
+            line = f"- {d.get('title') or d.get('original_filename')} ({d.get('kind')}) : "
+            line += str(d.get("status"))
+            if d.get("status_detail"):
+                line += f" — {d['status_detail']}"
+            lines.append(line)
+        return "\n".join(lines)
+
+    async def list_projects(self, __user__: dict | None = None) -> str:
+        """
+        Liste les projets accessibles (code et nom), utile avant d'importer un document.
+        :return: Liste Markdown des projets.
+        """
+        try:
+            projects = await self._call(__user__, "GET", "/v1/projects")
+        except ServiceError as exc:
+            return str(exc)
+        if not projects:
+            return "Aucun projet accessible."
+        return "\n".join(f"- {p.get('code')} : {p.get('name')}" for p in projects)
+
+    async def import_document(
+        self,
+        project_code: str,
+        kind: str,
+        __user__: dict | None = None,
+        __files__: list | None = None,
+    ) -> str:
+        """
+        Importe dans un projet le dernier fichier joint à la conversation.
+        :param project_code: Code du projet cible (voir list_projects).
+        :param kind: Type : contrat, avenant, annexe, bordereau,
+            cahier_charges, proces_verbal ou autre.
+        :return: Résultat de l'import.
+        """
+        kind = (kind or "").strip().lower()
+        if kind not in _KINDS:
+            return "Type inconnu. Valeurs possibles : " + ", ".join(_KINDS) + "."
+        if not __files__:
+            return "Aucun fichier joint à la conversation."
+        item = __files__[-1]
+        path = _find_path(item) if isinstance(item, dict) else None
+        if not path:
+            return (
+                "Impossible de retrouver le fichier joint sur le serveur Open WebUI "
+                "(chemin local introuvable). Importez-le par un autre moyen."
+            )
+        try:
+            projects = await self._call(__user__, "GET", "/v1/projects")
+            match = [
+                p
+                for p in projects
+                if str(p.get("code", "")).lower() == (project_code or "").strip().lower()
+            ]
+            if not match:
+                return f"Projet « {project_code} » introuvable parmi vos projets accessibles."
+            content = await asyncio.to_thread(_read_file, path)
+            name = _file_name(item)
+            ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            raw = _encode_multipart(
+                {"project_id": str(match[0]["id"]), "kind": kind}, name, content, ctype
+            )
+            res = await self._call(__user__, "POST", "/v1/documents", raw=raw)
+        except (ServiceError, OSError) as exc:
+            return str(exc) if isinstance(exc, ServiceError) else "Lecture du fichier impossible."
+        if res.get("duplicate"):
+            return f"Ce document existe déjà (doublon) : {name}."
+        return (
+            f"Document « {name} » importé dans le projet {match[0]['code']} ; traitement en cours."
+        )

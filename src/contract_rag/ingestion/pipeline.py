@@ -1,9 +1,11 @@
 """Pipeline d'ingestion idempotent et reprenable.
 
-Étapes : ``parsing`` (lecture + pages + blocs sauvegardés) puis ``chunking`` (passages).
+Étapes : ``parsing`` (lecture + pages + blocs sauvegardés), ``chunking`` (passages),
+``embedding`` (vecteurs).
 Chaque étape réussie est tracée dans ``ingestion_events`` ; une nouvelle exécution
 saute les étapes déjà réussies : un échec au découpage reprend sans re-parser.
-L'étape ``embedding`` sera ajoutée au lot 3, l'OCR des pages scannées au lot 4.
+Étape ``embedding`` (lot 3) : vecteurs calculés par lots si un fournisseur est configuré.
+L'OCR des pages scannées arrive au lot 4.
 """
 
 from __future__ import annotations
@@ -15,9 +17,10 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from contract_rag.ai.base import EmbeddingProvider
 from contract_rag.documents.models import Document, DocumentStatus
 from contract_rag.ingestion.models import (
     ChunkRow,
@@ -35,13 +38,22 @@ from contract_rag.parsing.types import (
     ParsingError,
     UnsupportedFormat,
 )
+from contract_rag.search.text import (
+    chunk_embedding_text,
+    chunk_search_meta,
+    chunk_search_text,
+)
 from contract_rag.storage.base import StorageBackend
 
 logger = logging.getLogger(__name__)
 
 PARSER_VERSION = "lot2-1"
-STAGES: tuple[Stage, ...] = (Stage.PARSING, Stage.CHUNKING)
-_STAGE_STATUS = {Stage.PARSING: DocumentStatus.PARSING, Stage.CHUNKING: DocumentStatus.CHUNKING}
+STAGES: tuple[Stage, ...] = (Stage.PARSING, Stage.CHUNKING, Stage.EMBEDDING)
+_STAGE_STATUS = {
+    Stage.PARSING: DocumentStatus.PARSING,
+    Stage.CHUNKING: DocumentStatus.CHUNKING,
+    Stage.EMBEDDING: DocumentStatus.EMBEDDING,
+}
 _DETAIL_MAX = 1000
 
 # Erreurs définitives : inutile de réessayer (document à corriger ou à remplacer).
@@ -121,11 +133,15 @@ class Pipeline:
         *,
         parser: Callable[[bytes], ParsedDocument] = parse_bytes,
         chunker: Callable[[ParsedDocument], list[Chunk]] = chunking.chunk_document,
+        embedder: EmbeddingProvider | None = None,
+        embedding_batch_size: int = 32,
     ) -> None:
         self._sm = sessionmaker
         self._storage = storage
         self._parser = parser
         self._chunker = chunker
+        self._embedder = embedder
+        self._batch = max(1, embedding_batch_size)
 
     # --- Suivi d'état (transactions courtes et indépendantes) -----------------
     async def _event(
@@ -215,10 +231,41 @@ class Pipeline:
                     page_start=c.page_start,
                     page_end=c.page_end,
                     token_estimate=c.token_estimate,
+                    search_meta=chunk_search_meta(doc.title),
+                    search_text=chunk_search_text(c.section_path, c.content),
                 )
                 for c in chunks
             )
             await s.commit()
+
+    async def _run_embedding(self, doc: Document) -> None:
+        """Calcule les vecteurs manquants (ou d'un autre modèle) par lots ; reprenable."""
+        if self._embedder is None:
+            return  # recherche plein texte seule ; signalé dans status_detail
+        model = self._embedder.model
+        async with self._sm() as s:
+            rows = (
+                await s.execute(
+                    select(ChunkRow.id, ChunkRow.section_path, ChunkRow.content)
+                    .where(
+                        ChunkRow.document_id == doc.id,
+                        or_(ChunkRow.embedding.is_(None), ChunkRow.embedding_model != model),
+                    )
+                    .order_by(ChunkRow.ordinal)
+                )
+            ).all()
+        for start in range(0, len(rows), self._batch):
+            batch = rows[start : start + self._batch]
+            texts = [chunk_embedding_text(doc.title, r.section_path, r.content) for r in batch]
+            result = await self._embedder.embed(texts)
+            async with self._sm() as s:
+                for row, vector in zip(batch, result.vectors, strict=True):
+                    await s.execute(
+                        update(ChunkRow)
+                        .where(ChunkRow.id == row.id)
+                        .values(embedding=vector, embedding_model=result.model or model)
+                    )
+                await s.commit()
 
     # --- Orchestration ------------------------------------------------------------
     async def run(self, document_id: uuid.UUID, *, attempt: int = 1) -> DocumentStatus | None:
@@ -239,6 +286,7 @@ class Pipeline:
         steps: dict[Stage, Callable[[Document], Awaitable[None]]] = {
             Stage.PARSING: self._run_parsing,
             Stage.CHUNKING: self._run_chunking,
+            Stage.EMBEDDING: self._run_embedding,
         }
         for stage in STAGES:
             if stage in done:
@@ -278,11 +326,12 @@ class Pipeline:
             )
             target.status = DocumentStatus.INDEXED
             target.failed_stage = None
-            target.status_detail = (
-                f"{pending_ocr} page(s) scannée(s) en attente d'OCR (lot 4)"
-                if pending_ocr
-                else None
-            )
+            notes = []
+            if pending_ocr:
+                notes.append(f"{pending_ocr} page(s) scannée(s) en attente d'OCR (lot 4)")
+            if self._embedder is None:
+                notes.append("sans embeddings : recherche plein texte seule")
+            target.status_detail = " ; ".join(notes) or None
             await s.commit()
         logger.info("document indexé", extra={"document_id": str(document_id)})
         return DocumentStatus.INDEXED

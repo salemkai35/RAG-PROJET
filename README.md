@@ -4,10 +4,10 @@ Plateforme RAG pour les contrats de construction (IAP — Département Études &
 Monolithe modulaire : FastAPI + worker Procrastinate + PostgreSQL 18/pgvector, derrière
 Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 
-> **État : lot 2 (ingestion).** Lot 1 (authentification, contrôle d'accès, audit,
-> migrations, stockage, AI Provider Layer, Docker) + import PDF numériques/DOCX,
-> doublons, découpage par article, worker, reprise sur erreur. Recherche : lot 3 ;
-> OCR des pages scannées et XLSX : lot 4.
+> **État : lot 3 (MVP).** Lots 1-2 (socle, ingestion PDF numériques/DOCX) + recherche
+> hybride (plein texte français pondéré + vecteurs pgvector, fusion RRF, reranking
+> optionnel), questions-réponses citées avec refus, Pipe/Tool Open WebUI (`openwebui/`),
+> jeu d'évaluation. OCR des pages scannées et XLSX : lot 4.
 
 ## Arborescence
 
@@ -35,6 +35,16 @@ uv run pytest tests/unit                 # tests unitaires
 uv run --with pgserver pytest            # + intégration sur un PostgreSQL jetable local
 uv run ruff check src tests; uv run mypy src
 ```
+
+Évaluation du RAG (corpus fictif de 20 documents, 60 questions) :
+
+```powershell
+uv run --with pgserver python scripts/run_eval.py                       # recherche plein texte seule
+uv run --with pgserver python scripts/run_eval.py --llm --env-file configs/dev-mistral.env
+```
+
+La seconde commande utilise l'API Mistral (documents fictifs uniquement) : la clé doit être
+placée dans `secrets/ai_api_key` (jamais commitée).
 
 Les tests d'intégration utilisent `CRAG_TEST_DATABASE_URL` (URL superuser) si elle est
 définie, sinon un serveur `pgserver` jetable (PostgreSQL 16 : la production est en 18).

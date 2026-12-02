@@ -7,9 +7,11 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -25,7 +27,7 @@ from sqlalchemy import (
 from sqlalchemy import (
     text as sql_text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from contract_rag.core.db import Base, str_enum
@@ -34,6 +36,7 @@ from contract_rag.core.db import Base, str_enum
 class Stage(enum.StrEnum):
     PARSING = "parsing"
     CHUNKING = "chunking"
+    EMBEDDING = "embedding"
 
 
 class EventStatus(enum.StrEnum):
@@ -73,7 +76,7 @@ class DocumentParse(Base):
 
 
 class ChunkRow(Base):
-    """Passage indexé. Colonnes de recherche (tsvector, embedding) ajoutées au lot 3."""
+    """Passage indexé : plein texte (``tsv``, généré par PostgreSQL) et vecteur (``embedding``)."""
 
     __tablename__ = "chunks"
 
@@ -89,6 +92,21 @@ class ChunkRow(Base):
     page_start: Mapped[int | None] = mapped_column(Integer)
     page_end: Mapped[int | None] = mapped_column(Integer)
     token_estimate: Mapped[int] = mapped_column(Integer)
+    # Textes sans accents ; ``tsv`` en est dérivé (titre pondéré A, passage pondéré D).
+    search_meta: Mapped[str] = mapped_column(Text, server_default="")
+    search_text: Mapped[str] = mapped_column(Text, server_default="")
+    tsv: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "setweight(to_tsvector('french'::regconfig, search_meta), 'A') || "
+            "setweight(to_tsvector('french'::regconfig, search_text), 'D')",
+            persisted=True,
+        ),
+        deferred=True,
+    )
+    # Dimension fixée par la migration 0003 (CRAG_EMBEDDING_DIM).
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(), deferred=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (

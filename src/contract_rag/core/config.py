@@ -110,6 +110,16 @@ class Settings(BaseSettings):
     ocr_api_key: SecretStr | None = None
     ocr_api_key_file: Path | None = None
 
+    # --- Recherche et questions-réponses (lot 3) ------------------------------
+    embedding_batch_size: int = 32
+    search_candidates: int = 50  # candidats par méthode (plein texte, vecteurs)
+    rrf_k: int = 60
+    rerank_candidates: int = 30
+    # Score minimal du reranker en dessous duquel on répond « information absente » (à calibrer).
+    rerank_min_score: float | None = None
+    qa_context_chunks: int = 8
+    llm_max_tokens: int = 900
+
     # ----------------------------------------------------------------------
     @model_validator(mode="after")
     def _load_secret_files(self) -> Settings:

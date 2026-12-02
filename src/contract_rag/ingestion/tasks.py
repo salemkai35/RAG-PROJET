@@ -10,7 +10,9 @@ from procrastinate import JobContext, RetryStrategy
 from procrastinate.exceptions import AlreadyEnqueued
 from sqlalchemy import select
 
-from contract_rag.core.config import get_settings
+from contract_rag.ai.base import EmbeddingProvider, ProviderNotConfigured
+from contract_rag.ai.registry import build_embeddings
+from contract_rag.core.config import Settings, get_settings
 from contract_rag.core.db import get_sessionmaker
 from contract_rag.documents.models import Document, DocumentStatus
 from contract_rag.ingestion.pipeline import PermanentIngestionError, Pipeline
@@ -22,7 +24,19 @@ logger = logging.getLogger(__name__)
 PRIORITY_INTERACTIVE = 10  # import unitaire depuis Open WebUI
 PRIORITY_BULK = 0  # import en masse
 STALE_AFTER = timedelta(minutes=15)
-_IN_PROGRESS = (DocumentStatus.RECEIVED, DocumentStatus.PARSING, DocumentStatus.CHUNKING)
+_IN_PROGRESS = (
+    DocumentStatus.RECEIVED,
+    DocumentStatus.PARSING,
+    DocumentStatus.CHUNKING,
+    DocumentStatus.EMBEDDING,
+)
+
+
+def optional_embedder(settings: Settings) -> EmbeddingProvider | None:
+    try:
+        return build_embeddings(settings)
+    except ProviderNotConfigured:
+        return None
 
 
 def _lock(document_id: uuid.UUID) -> str:
@@ -38,7 +52,13 @@ def _lock(document_id: uuid.UUID) -> str:
 )
 async def process_document(context: JobContext, document_id: str) -> str:
     attempt = (context.job.attempts or 0) + 1
-    pipeline = Pipeline(get_sessionmaker(), get_storage(get_settings()))
+    settings = get_settings()
+    pipeline = Pipeline(
+        get_sessionmaker(),
+        get_storage(settings),
+        embedder=optional_embedder(settings),
+        embedding_batch_size=settings.embedding_batch_size,
+    )
     try:
         status = await pipeline.run(uuid.UUID(document_id), attempt=attempt)
     except PermanentIngestionError:
