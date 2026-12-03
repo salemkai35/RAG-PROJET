@@ -1,0 +1,25 @@
+# Override de construction locale (serveur AVEC accès réseau : test, préproduction, miroir interne) :
+#   docker compose -f compose.yaml -f compose.prod.yaml -f compose.build.yaml build
+# Ajoute uniquement les blocs « build » ; les images sont nommées par APP_IMAGE / OCR_IMAGE (.env).
+
+x-app-build: &app-build
+  context: .
+  dockerfile: docker/app.Dockerfile
+
+services:
+  migrate:
+    build: *app-build
+    image: ${APP_IMAGE:?définir APP_IMAGE dans .env}
+
+  api:
+    build: *app-build
+    image: ${APP_IMAGE:?définir APP_IMAGE dans .env}
+
+  worker:
+    build: *app-build
+    image: ${APP_IMAGE:?définir APP_IMAGE dans .env}
+
+  ocr:
+    build:
+      context: ./services/ocr_tesseract
+    image: ${OCR_IMAGE:?définir OCR_IMAGE dans .env}

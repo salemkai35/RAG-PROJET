@@ -224,6 +224,39 @@ Open WebUI de `compose.yaml` marquées « à vérifier » doivent aussi être co
 
 ---
 
+## 2 bis. Déploiement depuis le dépôt git (serveur connecté)
+
+Pour un serveur de **test ou de préproduction ayant accès au réseau** (Docker Hub, ghcr.io,
+PyPI, ou leurs miroirs internes). La production hors ligne reste l'installation du § 2.
+Script non exécuté sur un vrai serveur : à vérifier.
+
+```bash
+git clone https://github.com/salemkai35/RAG-PROJET.git contract-rag && cd contract-rag
+export PUBLIC_URL=https://rag-test.exemple.local
+export CRAG_BOOTSTRAP_ADMIN_EMAILS=admin@exemple.local
+# Certificat : déposer tls/server.crt et tls/server.key, ou --self-signed-cert (test seulement)
+scripts/deploy.sh --self-signed-cert            # ajouter --with-ocr pour le service Tesseract
+```
+
+Étapes : `preflight.sh` → `.env` (tags d'images = version git) → secrets (`gen_secrets.py`,
+jamais écrasés) → certificat → construction (`compose.build.yaml`) et récupération des images
+→ démarrage (migrations avant l'API) → `/ready` → `cli check-config` → consignes finales.
+Codes de sortie : 3 = certificat TLS à fournir ; 4 = `check-config` en échec (services
+laissés en place). Le script est relançable sans risque.
+
+**Mise à jour** :
+
+```bash
+scripts/deploy.sh --update        # redonner --with-ocr si le service OCR est utilisé
+```
+
+Sauvegarde préalable obligatoire (abandon si elle échoue) → `git pull --ff-only` → nouvelles
+images → migrations → contrôles. La commande de retour arrière est affichée en fin
+d'exécution ; si une migration a été appliquée, elle passe par `scripts/restore.sh`
+(destructif : remplace la base et les volumes).
+
+---
+
 ## 3. Fournisseurs IA internes
 
 ### 3.1 Variables

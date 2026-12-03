@@ -30,6 +30,10 @@ Nginx et Open WebUI. Production hors ligne sur Rocky Linux 10.1.
 > `offline_install` (non exécutés : Docker absent du poste de développement), audit des
 > dépendances (aucune vulnérabilité connue au 03/12/2026).
 >
+> Déploiement : serveur connecté `git clone` puis `scripts/deploy.sh` (mise à jour :
+> `--update`) ; production hors ligne `scripts/offline_bundle.sh` puis
+> `scripts/offline_install.sh` (voir `docs/OPERATIONS.md`, § 2 et 2 bis).
+>
 > Documentation : [architecture](docs/SYSTEM_ARCHITECTURE.md) ·
 > [sécurité](docs/SECURITY.md) · [exploitation](docs/OPERATIONS.md) ·
 > [évaluation](docs/EVALUATION.md).
